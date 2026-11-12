@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Forebet Predictions Debug
 // @namespace    https://www.forebet.com/
-// @version      1.4.8
-// @description  Forebet predictions: top-5, UCL/UEL/UECL, WC, Championship + upload + extra leagues + ad block
+// @version      1.4.9
+// @description  Forebet predictions: top-5, UCL/UEL/UECL, UNL, WC, Championship + upload + extra leagues + ad block
 // @match        https://www.forebet.com/*
 // @match        http://www.forebet.com/*
 // @exclude      *://*/football/matches/*
@@ -20,7 +20,7 @@
 
   const LOG_PREFIX = '[Forebet Debug]';
   const PANEL_ID = 'fb-livescores-debug-panel';
-  const SCRIPT_VER = '1.4.8';
+  const SCRIPT_VER = '1.4.9';
   const AD_BLOCK_STYLE_ID = 'fb-livescores-adblock-style';
   const AD_SEL = [
     'ins.adsbygoogle',
@@ -79,10 +79,10 @@
     '.shortag, .lshort, .lnschema, .stscr, [class*="shortag"], [class*="lshort"], [class*="lnschema"]';
   /** UEFA/WC tags on badge text (UECL before ECL; EL = Europa League on Forebet) */
   const FB_LETTER_CODES_RE =
-    /^(UECL|UCL|UEL|EL|EPL|ECL|CH|WC)(?=(?:[A-Z][a-z]|[A-Z]{2,}|\d{1,2}\/|[^A-Za-z]|$))/i;
+    /^(UECL|UNL|UCL|UEL|EL|EPL|ECL|CH|WC)(?=(?:[A-Z][a-z]|[A-Z]{2,}|\d{1,2}\/|[^A-Za-z]|$))/i;
   /** Forebet uses De1/Es1/Fr1 (not \\b-safe in JS — digit follows letters) */
   const FB_SHORT_CODE_RE =
-    /(?:^|[^A-Za-z0-9])(UECL|UCL|UEL|EL|EPL|ECL|CH|WC|ES1|ES2|FR1|FR2|IT1|IT2|GE1|GE2|DE1|DE2|EN1|EN2|SP1)(?![A-Za-z0-9])/i;
+    /(?:^|[^A-Za-z0-9])(UECL|UNL|UCL|UEL|EL|EPL|ECL|CH|WC|ES1|ES2|FR1|FR2|IT1|IT2|GE1|GE2|DE1|DE2|EN1|EN2|SP1)(?![A-Za-z0-9])/i;
   /** Forebet row short tags (EPL, Es1, UCL, …) → canonical country/league */
   const FB_SHORT_CODES = {
     EPL: { country: 'England', league: 'Premier League' },
@@ -95,6 +95,7 @@
     EL: { country: 'Europe', league: 'Europa League' },
     UECL: { country: 'Europe', league: 'Europa Conference League' },
     ECL: { country: 'Europe', league: 'Europa Conference League' },
+    UNL: { country: 'Europe', league: 'UEFA Nations League' },
     ES1: { country: 'Spain', league: 'La Liga' },
     ES2: { country: 'Spain', league: 'La Liga 2' },
     SP1: { country: 'Spain', league: 'La Liga' },
@@ -255,7 +256,7 @@
     const m2 = blob.match(/(?:^|[^A-Za-z0-9])([A-Za-z]{2}\d)(?![A-Za-z0-9])/i);
     if (m2 && leagueFromShortCode(m2[1])) return m2[1];
 
-    const m3 = blob.match(/(?:^|[^A-Za-z0-9])(UECL|UCL|UEL|EL|EPL|ECL|CH|WC)(?![A-Za-z0-9])/i);
+    const m3 = blob.match(/(?:^|[^A-Za-z0-9])(UECL|UNL|UCL|UEL|EL|EPL|ECL|CH|WC)(?![A-Za-z0-9])/i);
     if (m3 && leagueFromShortCode(m3[1])) return m3[1];
     return '';
   }
@@ -377,6 +378,10 @@
     if (/\bUEL\b/i.test(blob)) return { country: 'Europe', league: 'Europa League' };
     if (/\bEL\b/i.test(blob) && /europa/i.test(blob)) return { country: 'Europe', league: 'Europa League' };
     if (/\b(UECL|ECL)\b/i.test(blob)) return { country: 'Europe', league: 'Europa Conference League' };
+    if (/\bUNL\b/i.test(blob) && !/women|youth|u19|u20|u21/i.test(blob))
+      return { country: 'Europe', league: 'UEFA Nations League' };
+    if (/uefa[\s-]?nations[\s-]?league/i.test(blob) && !/women|youth|u19|u20|u21/i.test(blob))
+      return { country: 'Europe', league: 'UEFA Nations League' };
     if (/uefa[\s-]?champions[\s-]?league/i.test(blob) && !/women|afc|caf|youth|u19|u20|u21/i.test(blob))
       return { country: 'Europe', league: 'Champions League' };
     if (/uefa[\s-]?europa[\s-]?league/i.test(blob) && !/conference/i.test(blob))
@@ -432,6 +437,7 @@
     if (/\bChampions\s*League\b/i.test(n) && !/AFC|CAF/i.test(n)) return true;
     if (/\bEuropa\s*League\b/i.test(n) && !/Conference/i.test(n)) return true;
     if (/\b(Conference|Europa\s*Conference)\s*League\b/i.test(n)) return true;
+    if (/\bUEFA\s+Nations\s+League\b/i.test(n)) return true;
     if (/\bWorld\s*Cup\b/i.test(n) && !/women|u20|u17|qual|club/i.test(n)) return true;
     return false;
   }
@@ -526,6 +532,7 @@
     if (/champions league/.test(n)) extras.push('ucl', 'champions');
     if (/europa league/.test(n) && !/conference/.test(n)) extras.push('uel', 'europa');
     if (/conference league/.test(n)) extras.push('uecl', 'conference');
+    if (/uefa nations league/.test(n)) extras.push('unl', 'nations');
     if (/world cup/.test(n)) extras.push('world cup', 'fifa');
     return extras;
   }
@@ -744,6 +751,7 @@
       'Europa League',
       'Europa Conference League',
       'Conference League',
+      'UEFA Nations League',
       'World Cup',
     ];
     for (const name of known) {
@@ -753,6 +761,9 @@
     }
     if (/^(Champions|Europa|Conference)\s+League/i.test(t)) {
       return { country: 'Europe', league: t };
+    }
+    if (/^uefa\s+nations\s+league$/i.test(t)) {
+      return { country: 'Europe', league: 'UEFA Nations League' };
     }
     if (/world\s*cup/i.test(t)) return { country: 'World', league: t };
     return { country: '', league: t };

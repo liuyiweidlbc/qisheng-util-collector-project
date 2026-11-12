@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Titan007 阵容身价统计
 // @namespace    https://titan007.com/
-// @version      1.8.106
+// @version      1.8.107
 // @description  在 detail 阵容页解析并展示两队总身价、首发身价、上场身价（首发+换入替补）、首发平均年龄，并显示主客身价倍数与各线（门将/后卫/中场/前锋）身价；首发/替补标注身价·年龄·身高，点击循环；国家队比赛可再切到俱乐部名；悬停球员卡片在生日右侧显示年龄；「预计阵容」或「首发阵容」旁小图标点击切换显示球员国籍（取自悬停提示），右侧足球图标点击后在有进球球员上方显示进球图标和进球数，替补和伤停标在姓名后面，两队总进球显示在首发图左上角和右上角；换人开关默认把已换上的替补放到首发位置，可切回网页原始首发并记住；收起为小方块，Esc 打开/折叠；进球换人图标移到头像旁；点击主教练在新页面打开。右侧快捷栏在「球员身价」上方增加「主教练」（F2，先客后主）。嵌入窗口从主教练标题行开始。首发/上场身价在中场线最上方；主队、客队各线身价细堆叠条分别在首发图左下角、右下角。替补换入箭头右侧用浅色标出被换下球员的号码和名字。对比首发图中间显示两队首发/上场身价、均龄、主教练和比分；拼成相对本场标出是否换帅、是否变阵。对比图上的进球按钮与本页相同：点击显示全部赛事进球，右击只显示相同联赛。
 // @match        https://live.titan007.com/detail/*
 // @match        http://live.titan007.com/detail/*
@@ -19,7 +19,7 @@
 
   const PANEL_ID = 'tm-lineup-value-panel';
   const STYLE_ID = 'tm-lineup-value-style';
-  const SCRIPT_VERSION = '1.8.106';
+  const SCRIPT_VERSION = '1.8.107';
   const METRIC_STORAGE_KEY = 'tm-lv-starter-metric-mode';
   const VALUE_AGE_STORAGE_KEY = 'tm-lv-starter-value-with-age';
   const NAT_STORAGE_KEY = 'tm-lv-show-nat';
@@ -6942,7 +6942,9 @@
     if (!inFrame) return;
     const anchor = lineupPinAnchor();
     if (!anchor) return;
-    const y = anchor.getBoundingClientRect().top;
+    const rect = anchor.getBoundingClientRect();
+    if (rect.height < 8) return;
+    const y = rect.top;
     if (Math.abs(y) < 8) return;
     const root = document.documentElement;
     const prev = parseFloat(root.style.marginTop) || 0;
@@ -7169,6 +7171,7 @@
 
   function refresh() {
     try {
+      if (inFrame) pinPitchToTop();
       const box = document.getElementById('matchBox2');
       capturePlayOrig(box);
       restoreOriginalLineup(box);
@@ -7186,6 +7189,7 @@
         refreshGoalMarks(false);
         mountPitchCoachLine();
         syncPitchValueOverlay(null);
+        if (inFrame) schedulePinLineup();
         return;
       }
 
@@ -7211,17 +7215,20 @@
 
   function waitForLineup() {
     let tries = 0;
+    const step = inFrame ? 120 : 1000;
+    const maxTries = inFrame ? 50 : 20;
     const timer = window.setInterval(function () {
       tries += 1;
       const box = document.getElementById('matchBox2');
       if (box) {
         window.clearInterval(timer);
+        if (inFrame) pinPitchToTop();
         refresh();
         bindLineupObserver(box);
-      } else if (tries >= 20) {
+      } else if (tries >= maxTries) {
         window.clearInterval(timer);
       }
-    }, 1000);
+    }, step);
   }
 
   function init() {
@@ -7237,6 +7244,16 @@
       nationalMatch = true;
     }
     bindCoachNewPage();
+    if (inFrame) {
+      window.addEventListener('message', function (event) {
+        const data = event.data;
+        if (!data || data.source !== 'socbeta-trace' || data.type !== 'lineup-viewport') return;
+        pinPitchToTop();
+        window.setTimeout(pinPitchToTop, 60);
+        window.setTimeout(pinPitchToTop, 240);
+      });
+      pinPitchToTop();
+    }
     if (!inFrame) {
       bindValuePanelHotkey();
       watchQuickCoachButton();

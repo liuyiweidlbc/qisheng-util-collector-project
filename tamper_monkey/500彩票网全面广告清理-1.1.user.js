@@ -1,12 +1,20 @@
 // ==UserScript==
 // @name         500彩票网全面广告清理
 // @namespace    http://tampermonkey.net/
-// @version      1.9.94
+// @version      1.9.95
 // @run-at       document-idle
 // @description  删除500彩票网分析页面中的特定广告图片行、轮播图和悬浮广告；数据分析(shuju)交战历史赛果条+盘路条、欧赔实时(相对初盘升降)、亚盘初盘/实时终盘、快捷筛选、主客相同两态(同联=home2仅本联赛；全联=home2全联赛；优先.zhu)、相同赛事再点恢复全部、复制盘口同切换、复制表格(当前可见行同格式)；联赛勾选后重填欧赔/备注/亚盘；点击勾选框旁文字等同点击勾选框；盘路堆叠段等高；近期战绩「同联赛」默认开启且保持10场+左侧赛果序列；主客场块置顶、近期战绩表/图下移；近期战绩/主客场表亚盘列开关(默认关，不影响交战史)；队名定宽省略悬停全称；目标队主场胜左边框/客场胜右边框；主客场「主场/客场」下拉改精致按钮组+6/10场单按钮切换（场次两侧同步）；任一点击六表同联赛同步；交战列表头语义定位兼容登录多列；隐藏原生平均欧指/亚盘/盘路/大小/盘口列；交战史主客队名加宽；战绩表队名超长省略、亚盘定宽三列对齐不溢出；包含本场补齐本场行列格；澳门无亚盘时用马会(cid=122)补初盘/实时；腾讯云人机校验页自动勾选「确认你是真人」
 // @author       YourName
 // @match        https://odds.500.com/fenxi/*
 // @match        https://www.odds.500.com/fenxi/*
+// @match        http://localhost:*/proxy/w500/fenxi/*
+// @match        http://127.0.0.1:*/proxy/w500/fenxi/*
+// @include      /^https?:\/\/[^/]+\/proxy\/w500\/fenxi(\/|$|\?|#)/
+// @match        http://qisheng1.xyz/proxy/w500/fenxi/*
+// @match        http://www.qisheng1.xyz/proxy/w500/fenxi/*
+// @match        http://*.qisheng.xyz/proxy/w500/fenxi/*
+// @match        http://smartodds.xyz/proxy/w500/fenxi/*
+// @match        http://socbet.xyz/proxy/w500/fenxi/*
 // @match        https://turing.captcha.qcloud.com/*
 // @match        https://ca.turing.captcha.qcloud.com/*
 // @match        https://*.captcha.qcloud.com/*
@@ -19,6 +27,14 @@
 
 (function() {
     'use strict';
+    if (document.documentElement && document.documentElement.dataset.tm500FenxiBoot === '1') return;
+    if (document.documentElement) document.documentElement.dataset.tm500FenxiBoot = '1';
+
+    function fenxiSiteOrigin() {
+        const origin = location.origin || (location.protocol + '//' + location.host);
+        if (/\/proxy\/w500(\/|$)/.test(location.pathname)) return origin + '/proxy/w500';
+        return origin;
+    }
 
     // 配置参数
     const config = {
@@ -2897,7 +2913,7 @@
         const opSel = table.querySelector('select[name="oupei"][data-t="op"]');
         let opCid = (opSel && opSel.value !== undefined && opSel.value !== null && String(opSel.value).trim() !== '') ?
             String(opSel.value).trim() : '0';
-        const origin = location.origin || (location.protocol + '//' + location.host);
+        const origin = fenxiSiteOrigin();
         const urlChu = origin + '/fenxi1/inc/ajax.php?' + buildJiaozhanOddsAjaxQuery('oupei', opCid, pairs, '1');
         const urlZhong = origin + '/fenxi1/inc/ajax.php?' + buildJiaozhanOddsAjaxQuery('oupei', opCid, pairs, '0');
 
@@ -3311,7 +3327,7 @@
 
     function jiaozhanYapanFetchChuZhongAndApplyMarks(table, cols, pairs, cid, reqId) {
         injectJiaozhanYapanChgStyle();
-        const origin = location.origin || (location.protocol + '//' + location.host);
+        const origin = fenxiSiteOrigin();
         const urlChu = origin + '/fenxi1/inc/ajax.php?' + buildJiaozhanYapanChupanAjaxQuery(cid, pairs, '1');
         jiaozhanRemarkAjaxGet(urlChu, reqId, function(err1, text1) {
             if (!jiaozhanRemarkAjaxReqActive(reqId)) return;
@@ -3343,7 +3359,7 @@
 
     function jiaozhanYapanFetchZhongAndApplyMarks(table, cols, pairs, cid, reqId, chuMap) {
         injectJiaozhanYapanChgStyle();
-        const origin = location.origin || (location.protocol + '//' + location.host);
+        const origin = fenxiSiteOrigin();
         const urlZhong = origin + '/fenxi1/inc/ajax.php?' + buildJiaozhanYapanChupanAjaxQuery(cid, pairs, '0');
         jiaozhanRemarkAjaxGet(urlZhong, reqId, function(err2, text2) {
             if (!jiaozhanRemarkAjaxReqActive(reqId)) return;
@@ -3706,7 +3722,7 @@
     }
 
     function fetchJiaozhanYapanMapsForCopy(pairs, cid, onDone) {
-        const origin = location.origin || (location.protocol + '//' + location.host);
+        const origin = fenxiSiteOrigin();
         const urlChu = origin + '/fenxi1/inc/ajax.php?' + buildJiaozhanYapanChupanAjaxQuery(cid, pairs, '1');
         jiaozhanRemarkAjaxGet(urlChu, -1, function(err1, text1) {
             let chuMap = {};
@@ -3997,7 +4013,7 @@
             if (onDone) onDone(extraMap, extraZhong);
             return;
         }
-        const origin = location.origin || (location.protocol + '//' + location.host);
+        const origin = fenxiSiteOrigin();
         const companyId = String(cid || '5');
         let pending = missing.length;
         let settled = false;
@@ -4301,7 +4317,7 @@
         if (cid === '0' || cid === '') cid = '5';
 
         const reqId = ++jiaozhanRemarkAjaxReqId;
-        const origin = location.origin || (location.protocol + '//' + location.host);
+        const origin = fenxiSiteOrigin();
         fetchAndApplyJiaozhanOupei(table, cols, pairs, reqId);
         const url = origin + '/fenxi1/inc/ajax.php?' + buildJiaozhanYapanChupanAjaxQuery(cid, pairs, '1');
 
@@ -6044,7 +6060,7 @@
         table.setAttribute('data-tm500-zj-yp-loading', '1');
         const myReq = (Number(teamRoot.getAttribute('data-tm500-zj-yp-req')) || 0) + 1;
         teamRoot.setAttribute('data-tm500-zj-yp-req', String(myReq));
-        const origin = location.origin || (location.protocol + '//' + location.host);
+        const origin = fenxiSiteOrigin();
         const url = origin + '/fenxi1/inc/ajax.php?' + buildJiaozhanYapanChupanAjaxQuery(cid, pairs, '0');
 
         function stillMine() {

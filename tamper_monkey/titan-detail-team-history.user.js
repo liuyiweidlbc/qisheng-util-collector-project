@@ -1,11 +1,10 @@
 // ==UserScript==
 // @name         Titan007 两队历史排名快捷入口
 // @namespace    https://titan007.com/
-// @version      1.3.14
-// @description  在 detail 页面增加“两队历史排名”“主教练”“球员身价”“球员数据”“联赛排名”快捷按钮。F1 历史排名、F2 主教练（先客队再主队）、F3 球员身价、F4 球员数据、F5 联赛排名。联赛排名链接附带 tm_home/tm_away 等参数，统计 Tab 经独立 Cookie 传递；detail 页 URL 含 tab 参数时自动打开联赛排名并定位对应统计 Tab。URL 含 act=f1 时，页面打开 1 秒后自动触发 F1。iframe 内不注入（首发对比弹窗等嵌入页保持原站首发图）。
+// @version      1.3.17
+// @description  在 detail 页面增加“两队历史排名”“主教练”“球员身价”“球员数据”“联赛排名”快捷按钮。F1 历史排名、F2 主教练（先客队再主队）、F3 球员身价、F4 球员数据、F5 联赛排名。联赛排名链接附带 tm_home/tm_away 等参数，统计 Tab 经独立 Cookie 传递；detail 页 URL 含 tab 参数时自动打开联赛排名并定位对应统计 Tab。URL 含 act=f1 时，页面打开 1 秒后自动触发 F1。本站弹窗里的首发阵容会显示这排按钮；Titan 自己页面里嵌的首发对比仍不注入。
 // @match        https://live.titan007.com/detail/*
 // @match        http://live.titan007.com/detail/*
-// @noframes
 // @run-at       document-idle
 // @grant        none
 // ==/UserScript==
@@ -13,10 +12,23 @@
 (function () {
   'use strict';
 
-  if (window.top !== window.self) return;
+  /** Titan 自己的首发对比也是 iframe，继续不注入。本站弹窗的父页面是别的域名，读不到 top，这时要显示 F1–F5。 */
+  function skipWhenNestedInTitan() {
+    if (window.top === window.self) return false;
+    try {
+      return /(^|\.)titan007\.com$/i.test(window.top.location.hostname);
+    } catch (e) {
+      return false;
+    }
+  }
+
+  if (skipWhenNestedInTitan()) return;
 
   const PANEL_ID = 'tm-team-quick-panel';
   const STYLE_ID = 'tm-team-history-style';
+  /** 父页面发来的弹窗可视高度（iframe 像素）。0 表示还没收到。 */
+  let embedVisibleHeight = 0;
+  let embedWatchStarted = false;
   /** 与 titan-league-standings-mark.user.js 共用，跨子域传递主客参数 */
   const STANDINGS_MARK_COOKIE = 'tm_standings_mark';
   const STANDINGS_TABS_COOKIE = 'tm_standings_tabs';
@@ -566,6 +578,62 @@
     }, 300);
   }
 
+  /** 嵌在本站弹窗里时，贴着首发块右下角，而不是 1920 画布的右上角灰边。 */
+  function placeEmbedPanel() {
+    const panel = document.getElementById(PANEL_ID);
+    if (!panel || !panel.classList.contains('tm-team-quick-panel--embed')) return;
+    const anchor = document.getElementById('matchBox2') || document.querySelector('.plays');
+    const gap = 10;
+    const pw = panel.offsetWidth || 132;
+    const ph = panel.offsetHeight || 250;
+    const viewW = window.innerWidth || 1920;
+    const viewH = embedVisibleHeight || window.innerHeight || 1200;
+    let left = viewW - pw - gap;
+    let top = viewH - ph - gap;
+    if (anchor) {
+      const rect = anchor.getBoundingClientRect();
+      if (rect.width > 80 && rect.right > 80) {
+        const outside = rect.right + gap;
+        if (outside + pw <= viewW - 4) left = outside;
+        else left = Math.max(gap, rect.right - pw - gap);
+        const bottomLimit = Math.min(rect.bottom > 80 ? rect.bottom : viewH, viewH);
+        top = bottomLimit - ph - gap;
+        const minTop = Math.max(gap, rect.top + gap);
+        if (top < minTop) top = minTop;
+      }
+    }
+    if (top < gap) top = gap;
+    if (top + ph > viewH - gap) top = Math.max(gap, viewH - ph - gap);
+    panel.style.left = Math.round(left) + 'px';
+    panel.style.top = Math.round(top) + 'px';
+  }
+
+  function watchEmbedPanel() {
+    if (embedWatchStarted || window.top === window.self) return;
+    embedWatchStarted = true;
+    const reposition = () => placeEmbedPanel();
+    window.addEventListener('resize', reposition);
+    window.addEventListener('scroll', reposition, true);
+    window.addEventListener('message', (event) => {
+      const data = event.data;
+      if (!data || data.source !== 'socbeta-trace' || data.type !== 'lineup-viewport') return;
+      const h = Number(data.height);
+      if (h > 0) embedVisibleHeight = h;
+      reposition();
+    });
+    const root = document.documentElement;
+    if (root && typeof MutationObserver !== 'undefined') {
+      const obs = new MutationObserver(reposition);
+      obs.observe(root, { attributes: true, attributeFilter: ['style'] });
+    }
+    let n = 0;
+    const timer = window.setInterval(() => {
+      reposition();
+      n += 1;
+      if (n >= 40) window.clearInterval(timer);
+    }, 200);
+  }
+
   function injectButton() {
     if (!document.body) return;
 
@@ -575,7 +643,12 @@
       const labels = [...existing.querySelectorAll('.label')].map((el) => (el.textContent || '').trim());
       const same =
         labels.length === expected.length && expected.every((label, i) => labels[i] === label);
-      if (same) return;
+      if (same) {
+        if (window.top !== window.self) existing.classList.add('tm-team-quick-panel--embed');
+        watchEmbedPanel();
+        placeEmbedPanel();
+        return;
+      }
       existing.remove();
     }
 
@@ -591,6 +664,11 @@
           display: flex;
           flex-direction: column;
           gap: 10px;
+        }
+
+        #${PANEL_ID}.tm-team-quick-panel--embed {
+          right: auto;
+          bottom: auto;
         }
 
         #${PANEL_ID} .tm-btn {
@@ -654,6 +732,7 @@
 
     const panel = document.createElement('div');
     panel.id = PANEL_ID;
+    if (window.top !== window.self) panel.classList.add('tm-team-quick-panel--embed');
 
     actionConfigs().forEach((cfg) => {
       const button = document.createElement('button');
@@ -667,6 +746,8 @@
     });
 
     document.body.appendChild(panel);
+    watchEmbedPanel();
+    placeEmbedPanel();
   }
 
   function bindHotkey() {
