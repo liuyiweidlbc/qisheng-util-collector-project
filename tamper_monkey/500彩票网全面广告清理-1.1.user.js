@@ -1,9 +1,9 @@
 // ==UserScript==
 // @name         500彩票网全面广告清理
 // @namespace    http://tampermonkey.net/
-// @version      1.9.106
+// @version      1.9.109
 // @run-at       document-idle
-// @description  删除500彩票网分析页面中的特定广告图片行、轮播图和悬浮广告；数据分析(shuju)交战历史赛果条+盘路条、欧赔实时(相对初盘升降)、亚盘初盘/实时终盘、快捷筛选、主客相同两态(同联=home2仅本联赛；全联=home2全联赛；优先.zhu)、相同赛事再点恢复全部、复制盘口同切换、复制表格(当前可见行同格式)；联赛勾选后重填欧赔/备注/亚盘；点击勾选框旁文字等同点击勾选框；盘路堆叠段等高；近期战绩「同联赛」默认开启且保持10场+左侧赛果序列；主客场块置顶、近期战绩表/图下移；近期战绩/主客场表亚盘列开关(默认关，不影响交战史)；队名定宽省略悬停全称；目标队主场胜左边框/客场胜右边框；主客场「主场/客场」下拉改精致按钮组+6/10场单按钮切换（场次两侧同步）；任一点击六表同联赛同步；交战列表头语义定位兼容登录多列；隐藏原生平均欧指/亚盘/盘路/大小/盘口列；交战史主客队名加宽；战绩表队名超长省略、亚盘定宽三列对齐不溢出；包含本场补齐本场行列格；澳门无亚盘时用马会(cid=122)补初盘/实时；腾讯云人机校验页自动勾选「确认你是真人」；2026改版(shuju-v2)交战史留在卡片内横向滚动、目录固定在视口右下角、全部赛事按钮留在表格右侧、战绩卡沿用新版网格；去掉右侧1388新人礼包/下载APP/客服悬浮条；胜平负保持方块，只用源站三色（胜#FA5252/#FFECE8、平#49BB63/#E8FFEA、负#1D7DDF/#E8F7FF）；主客场联赛勾选独占一行，主场/客场/方块条/按钮同一行；同联主客/全联主客先取全量再按队名筛，表格只显示场次下拉所选条数（默认6条）；战绩胜率旁用灰色小字显示不败率，避免和红色胜率抢读
+// @description  删除500彩票网分析页面中的特定广告图片行、轮播图和悬浮广告；数据分析(shuju)交战历史赛果条+盘路条、欧赔实时(相对初盘升降)、亚盘初盘/实时终盘、快捷筛选、主客相同两态(同联=home2仅本联赛；全联=home2全联赛；优先.zhu)、相同赛事再点恢复全部、复制盘口同切换、复制表格(当前可见行同格式)；联赛勾选后重填欧赔/备注/亚盘；点击勾选框旁文字等同点击勾选框；盘路堆叠段等高；近期战绩「同联赛」默认开启且保持10场+左侧赛果序列；主客场块置顶、近期战绩表/图下移；近期战绩/主客场表亚盘列开关(默认关，不影响交战史)；队名定宽省略悬停全称；目标队主场胜左边框/客场胜右边框；主客场「主场/客场」下拉改精致按钮组+6/10场单按钮切换（场次两侧同步）；任一点击六表同联赛同步；交战列表头语义定位兼容登录多列；隐藏原生平均欧指/亚盘/盘路/大小/盘口列；交战史主客队名加宽；战绩表队名超长省略、亚盘定宽三列对齐不溢出；包含本场补齐本场行列格；澳门无亚盘时用马会(cid=122)补初盘/实时；腾讯云人机校验页自动勾选「确认你是真人」；2026改版(shuju-v2)交战史留在卡片内横向滚动、目录固定在视口右下角、全部赛事按钮留在表格右侧、战绩卡沿用新版网格；去掉右侧1388新人礼包/下载APP/客服悬浮条；胜平负保持方块，只用源站三色（胜#FA5252/#FFECE8、平#49BB63/#E8FFEA、负#1D7DDF/#E8F7FF）；主客场联赛勾选独占一行，主场/客场/方块条/按钮同一行；同联主客/全联主客先取全量再按队名筛，表格只显示场次下拉所选条数（默认6条）；战绩胜率旁用灰色小字显示不败率，避免和红色胜率抢读；赛前杯赛排名标主/客；国际足联排名变化红升绿降并加箭头
 // @author       YourName
 // @match        https://odds.500.com/fenxi/*
 // @match        https://www.odds.500.com/fenxi/*
@@ -6544,6 +6544,205 @@
         });
     }
 
+    function injectStandingsMarkStyle() {
+        const id = 'tm500-standings-mark-style-2';
+        const legacy = document.getElementById('tm500-standings-mark-style');
+        if (legacy) legacy.remove();
+        if (document.getElementById(id)) return;
+        const s = document.createElement('style');
+        s.id = id;
+        s.textContent =
+            '#shuju-standings tr.tm500-st-home > td{background:#FFF1F0!important;}' +
+            '#shuju-standings tr.tm500-st-away > td{background:#F0F7FF!important;}' +
+            '#shuju-standings .tm500-st-tag{' +
+            'display:inline-block;margin-left:6px;padding:0 4px;border-radius:2px;' +
+            'font-size:12px;font-weight:600;line-height:16px;vertical-align:1px;' +
+            '}' +
+            '#shuju-standings .tm500-st-tag-home{color:#FA5252;background:#FFECE8;}' +
+            '#shuju-standings .tm500-st-tag-away{color:#1D7DDF;background:#E8F7FF;}' +
+            '#shuju-standings .tm500-rk-up{color:#FA5252!important;font-weight:600;}' +
+            '#shuju-standings .tm500-rk-down{color:#49BB63!important;font-weight:600;}' +
+            '#shuju-standings .tm500-rk-flat{color:#9A9A9A!important;}' +
+            '#shuju-standings .tm500-rk-arrow{' +
+            'display:inline-block;width:0;height:0;margin-left:5px;' +
+            'border-left:5px solid transparent;border-right:5px solid transparent;' +
+            'vertical-align:1px;' +
+            '}' +
+            '#shuju-standings .tm500-rk-up .tm500-rk-arrow{border-bottom:7px solid #FA5252;}' +
+            '#shuju-standings .tm500-rk-down .tm500-rk-arrow{' +
+            'border-top:7px solid #49BB63;vertical-align:2px;' +
+            '}';
+        (document.head || document.documentElement).appendChild(s);
+    }
+
+    function standingsTitleBox(label) {
+        const heads = document.querySelectorAll('#shuju-standings h4');
+        let i;
+        for (i = 0; i < heads.length; i++) {
+            const text = String(heads[i].textContent || '').replace(/\s/g, '');
+            if (text.indexOf(label) === -1) continue;
+            return heads[i].closest('.M_box') || heads[i].closest('.M_title') || heads[i].parentElement;
+        }
+        return null;
+    }
+
+    function standingsHeaderIndex(table, label) {
+        const row = table.querySelector('tr');
+        if (!row) return -1;
+        const cells = row.children;
+        let i;
+        for (i = 0; i < cells.length; i++) {
+            if (String(cells[i].textContent || '').replace(/\s/g, '') === label) return i;
+        }
+        return -1;
+    }
+
+    function standingsCellTeamName(td) {
+        if (!td) return '';
+        if (td.dataset.tm500Team) return td.dataset.tm500Team;
+        const clone = td.cloneNode(true);
+        const tags = clone.querySelectorAll('.tm500-st-tag');
+        let i;
+        for (i = 0; i < tags.length; i++) tags[i].remove();
+        const name = normalizeJiaozhanTeamName(clone.textContent);
+        if (name) td.dataset.tm500Team = name;
+        return name;
+    }
+
+    function standingsSideOfTeam(name, fix) {
+        if (!name || !fix) return '';
+        if (name.indexOf('/') !== -1 || name.indexOf('／') !== -1) return '';
+        if (name === fix.home) return 'home';
+        if (name === fix.away) return 'away';
+        const homeLoose = jiaozhanTeamNamesLooselyEqual(name, fix.home);
+        const awayLoose = jiaozhanTeamNamesLooselyEqual(name, fix.away);
+        if (homeLoose && !awayLoose) return 'home';
+        if (awayLoose && !homeLoose) return 'away';
+        return '';
+    }
+
+    /** 赛前杯赛排名：高亮本场主队、客队，并在队名后加「主 / 客」 */
+    function markCupStandingsHomeAway() {
+        const box = standingsTitleBox('赛前杯赛排名');
+        if (!box) return;
+        const fix = getJiaozhanHeaderTeamNames() || getJiaozhanFixtureHomeAwayNames();
+        if (!fix || !fix.home || !fix.away) return;
+        const tables = box.querySelectorAll('table');
+        let t;
+        for (t = 0; t < tables.length; t++) {
+            const table = tables[t];
+            const nameIdx = standingsHeaderIndex(table, '球队');
+            if (nameIdx < 0) continue;
+            const rows = table.querySelectorAll('tr');
+            let i;
+            for (i = 0; i < rows.length; i++) {
+                const tr = rows[i];
+                const cells = tr.children;
+                if (!cells.length || cells[0].tagName === 'TH') continue;
+                if (cells.length <= nameIdx) continue;
+                const td = cells[nameIdx];
+                const side = standingsSideOfTeam(standingsCellTeamName(td), fix);
+                const want = side === 'home' ? '主' : (side === 'away' ? '客' : '');
+                const old = td.querySelector('.tm500-st-tag');
+                const markedHome = tr.classList.contains('tm500-st-home');
+                const markedAway = tr.classList.contains('tm500-st-away');
+                if (!want) {
+                    if (!old && !markedHome && !markedAway) continue;
+                    tr.classList.remove('tm500-st-home', 'tm500-st-away');
+                    if (old) old.remove();
+                    continue;
+                }
+                if (old && old.textContent === want &&
+                    ((want === '主' && markedHome) || (want === '客' && markedAway))) continue;
+                tr.classList.remove('tm500-st-home', 'tm500-st-away');
+                tr.classList.add(side === 'home' ? 'tm500-st-home' : 'tm500-st-away');
+                if (old) old.remove();
+                const tag = document.createElement('span');
+                tag.className = 'tm500-st-tag ' + (side === 'home' ? 'tm500-st-tag-home' : 'tm500-st-tag-away');
+                tag.textContent = want;
+                td.appendChild(tag);
+            }
+        }
+    }
+
+    function paintRankingChangeCell(td) {
+        if (!td || td.querySelector('.tm500-rk-chg')) return;
+        const raw = String(td.textContent || '').replace(/\s/g, '');
+        if (!raw || raw === '-' || raw === '—') return;
+        const n = parseFloat(raw.replace(/^\+/, ''));
+        if (!isFinite(n)) return;
+        const sp = document.createElement('span');
+        sp.className = 'tm500-rk-chg';
+        const num = document.createElement('span');
+        if (n > 0) {
+            sp.classList.add('tm500-rk-up');
+            num.textContent = raw.charAt(0) === '+' ? raw : ('+' + raw);
+        } else if (n < 0) {
+            sp.classList.add('tm500-rk-down');
+            num.textContent = raw;
+        } else {
+            sp.classList.add('tm500-rk-flat');
+            num.textContent = '0';
+        }
+        sp.appendChild(num);
+        if (n !== 0) {
+            const arrow = document.createElement('i');
+            arrow.className = 'tm500-rk-arrow';
+            arrow.setAttribute('aria-hidden', 'true');
+            sp.appendChild(arrow);
+        }
+        td.textContent = '';
+        td.appendChild(sp);
+    }
+
+    /** 国际足联排名：排名变化、积分变化用红升绿降和箭头 */
+    function markFifaRankingChanges() {
+        const title = standingsTitleBox('国际足联排名');
+        if (!title) return;
+        const root = title.classList.contains('M_box') ? title : (title.nextElementSibling || title.parentElement);
+        if (!root) return;
+        const tables = root.querySelectorAll('table');
+        let t;
+        for (t = 0; t < tables.length; t++) {
+            const table = tables[t];
+            const rankIdx = standingsHeaderIndex(table, '排名变化');
+            const ptsIdx = standingsHeaderIndex(table, '积分变化');
+            if (rankIdx < 0 && ptsIdx < 0) continue;
+            const rows = table.querySelectorAll('tr');
+            let i;
+            for (i = 0; i < rows.length; i++) {
+                const cells = rows[i].children;
+                if (!cells.length || cells[0].tagName === 'TH') continue;
+                if (rankIdx >= 0 && cells.length > rankIdx) paintRankingChangeCell(cells[rankIdx]);
+                if (ptsIdx >= 0 && cells.length > ptsIdx) paintRankingChangeCell(cells[ptsIdx]);
+            }
+        }
+    }
+
+    function refreshStandingsMarks() {
+        if (!isShujuFenxiPage() || !document.getElementById('shuju-standings')) return;
+        injectStandingsMarkStyle();
+        markCupStandingsHomeAway();
+        markFifaRankingChanges();
+    }
+
+    function startStandingsMarks() {
+        if (document.documentElement.dataset.tm500StMark) return;
+        document.documentElement.dataset.tm500StMark = '1';
+        const deb = debounce(refreshStandingsMarks, 120);
+        refreshStandingsMarks();
+        window.addEventListener('load', deb);
+        let n = 0;
+        const iv = setInterval(function() {
+            refreshStandingsMarks();
+            if (++n >= 20) clearInterval(iv);
+        }, 400);
+        const root = document.getElementById('shuju-standings');
+        if (root) {
+            new MutationObserver(deb).observe(root, { childList: true, subtree: true });
+        }
+    }
+
     function executeRemoval() {
         removeTableRows();
         removeBannerContainer();
@@ -6558,6 +6757,7 @@
         startJiaozhanSaiguoStripPolling();
         startJiaozhanChupanRemarkPolling();
         startZhanjiSameLeaguePolling();
+        startStandingsMarks();
     }
 
     /** 点击勾选框旁文字时触发该勾选框（与站点 jQuery live 逻辑一致，适用于 mar_right15 / label） */
