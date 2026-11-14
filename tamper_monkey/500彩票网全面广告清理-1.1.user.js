@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         500彩票网全面广告清理
 // @namespace    http://tampermonkey.net/
-// @version      1.9.109
+// @version      1.9.111
 // @run-at       document-idle
 // @description  删除500彩票网分析页面中的特定广告图片行、轮播图和悬浮广告；数据分析(shuju)交战历史赛果条+盘路条、欧赔实时(相对初盘升降)、亚盘初盘/实时终盘、快捷筛选、主客相同两态(同联=home2仅本联赛；全联=home2全联赛；优先.zhu)、相同赛事再点恢复全部、复制盘口同切换、复制表格(当前可见行同格式)；联赛勾选后重填欧赔/备注/亚盘；点击勾选框旁文字等同点击勾选框；盘路堆叠段等高；近期战绩「同联赛」默认开启且保持10场+左侧赛果序列；主客场块置顶、近期战绩表/图下移；近期战绩/主客场表亚盘列开关(默认关，不影响交战史)；队名定宽省略悬停全称；目标队主场胜左边框/客场胜右边框；主客场「主场/客场」下拉改精致按钮组+6/10场单按钮切换（场次两侧同步）；任一点击六表同联赛同步；交战列表头语义定位兼容登录多列；隐藏原生平均欧指/亚盘/盘路/大小/盘口列；交战史主客队名加宽；战绩表队名超长省略、亚盘定宽三列对齐不溢出；包含本场补齐本场行列格；澳门无亚盘时用马会(cid=122)补初盘/实时；腾讯云人机校验页自动勾选「确认你是真人」；2026改版(shuju-v2)交战史留在卡片内横向滚动、目录固定在视口右下角、全部赛事按钮留在表格右侧、战绩卡沿用新版网格；去掉右侧1388新人礼包/下载APP/客服悬浮条；胜平负保持方块，只用源站三色（胜#FA5252/#FFECE8、平#49BB63/#E8FFEA、负#1D7DDF/#E8F7FF）；主客场联赛勾选独占一行，主场/客场/方块条/按钮同一行；同联主客/全联主客先取全量再按队名筛，表格只显示场次下拉所选条数（默认6条）；战绩胜率旁用灰色小字显示不败率，避免和红色胜率抢读；赛前杯赛排名标主/客；国际足联排名变化红升绿降并加箭头
 // @author       YourName
@@ -3776,6 +3776,35 @@
         return parseJiaozhanYapanCopyLineText(extractJiaozhanChupanYapanText(td), td);
     }
 
+    function jiaozhanTdPlain(td) {
+        return ((td && td.textContent) || '').replace(/\s+/g, ' ').trim();
+    }
+
+    /**
+     * 全场比分。页面改版后是 1-1 / 2-0，历史开盘粘贴约定仍是 1:1。
+     * 先去掉日期，避免 2023-09-09 被当成比分。
+     */
+    function extractJiaozhanGoalScore(text) {
+        if (!text) return '';
+        const noDate = String(text).replace(/\d{4}-\d{1,2}-\d{1,2}/g, ' ');
+        const re = /(?:^|[^\d])(\d{1,2})\s*[-:：]\s*(\d{1,2})(?!\d)/g;
+        let m;
+        while ((m = re.exec(noDate))) {
+            const a = parseInt(m[1], 10);
+            const b = parseInt(m[2], 10);
+            if (!isFinite(a) || !isFinite(b) || a > 20 || b > 20) continue;
+            return a + ':' + b;
+        }
+        return '';
+    }
+
+    /** 空盘统一成历史开盘会跳过的「- - -」 */
+    function normalizeJiaozhanCopyOddsField(s) {
+        const t = String(s || '').replace(/\s+/g, ' ').trim();
+        if (!t || /^[-—－.]+(?:\s+[-—－.]+)*$/.test(t)) return '- - -';
+        return t;
+    }
+
     /** 第 0 列为赛事，第 1 列为比赛日期；比分取「主队 比分 客队」列的全场比分，排除半场列 */
     function extractJiaozhanRowDateScore(tr) {
         const tds = tr.querySelectorAll('td');
@@ -3783,13 +3812,15 @@
         let date = '';
         let score = '';
         let i, t, dm, best;
+        let scoreIdx = -1;
+        let halfIdx = -1;
 
         if (tds.length > 0) {
-            league = (tds[0].textContent || '').replace(/\s+/g, ' ').trim();
+            league = jiaozhanTdPlain(tds[0]);
         }
 
         for (i = 0; i < tds.length; i++) {
-            t = (tds[i].textContent || '').replace(/\s+/g, ' ').trim();
+            t = jiaozhanTdPlain(tds[i]);
             dm = t.match(/(\d{4}-\d{1,2}-\d{1,2})/);
             if (dm) {
                 date = dm[1];
@@ -3797,19 +3828,31 @@
             }
         }
 
-        best = null;
-        for (i = 0; i < tds.length; i++) {
-            t = (tds[i].textContent || '').replace(/\s+/g, ' ').trim();
-            if (/^\d+\s*[:：]\s*\d+\s*[胜平负]\s*$/.test(t)) continue;
-            dm = t.match(/(\d+)\s*[:：]\s*(\d+)/);
-            if (!dm) continue;
-            const sc = dm[1] + ':' + dm[2];
-            const weight = t.length;
-            if (!best || weight > best.weight) {
-                best = { score: sc, weight: weight };
+        const table = tr.closest('table');
+        const thRow = table ? findJiaozhanHeaderThRow(table) : null;
+        if (thRow) {
+            const ths = thRow.querySelectorAll('th');
+            for (i = 0; i < ths.length; i++) {
+                t = (ths[i].textContent || '').replace(/\s+/g, '');
+                if (halfIdx < 0 && t.indexOf('半场') !== -1) halfIdx = i;
+                if (scoreIdx < 0 && t.indexOf('比分') !== -1) scoreIdx = i;
             }
         }
-        if (best) score = best.score;
+        if (scoreIdx >= 0 && tds[scoreIdx]) {
+            score = extractJiaozhanGoalScore(jiaozhanTdPlain(tds[scoreIdx]));
+        }
+        if (!score) {
+            best = null;
+            for (i = 0; i < tds.length; i++) {
+                if (i === halfIdx) continue;
+                t = jiaozhanTdPlain(tds[i]);
+                if (/^\d{4}-\d{1,2}-\d{1,2}$/.test(t)) continue;
+                const sc = extractJiaozhanGoalScore(t);
+                if (!sc) continue;
+                if (!best || t.length > best.weight) best = { score: sc, weight: t.length };
+            }
+            if (best) score = best.score;
+        }
 
         return { league: league, date: date, score: score };
     }
@@ -3921,7 +3964,13 @@
             if (!zhongLine && cols.yapan >= 0 && tds.length > cols.yapan) {
                 zhongLine = extractJiaozhanYapanCopyFromTd(tds[cols.yapan]);
             }
-            lines.push([ds.league, ds.date, ds.score, chuLine, zhongLine].join('|'));
+            lines.push([
+                ds.league,
+                ds.date,
+                ds.score,
+                normalizeJiaozhanCopyOddsField(chuLine),
+                normalizeJiaozhanCopyOddsField(zhongLine)
+            ].join('|'));
         });
         return lines.join('\n');
     }
