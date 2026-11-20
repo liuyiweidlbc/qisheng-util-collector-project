@@ -1,9 +1,9 @@
 // ==UserScript==
 // @name         500彩票网全面广告清理
 // @namespace    http://tampermonkey.net/
-// @version      1.9.111
+// @version      1.9.117
 // @run-at       document-idle
-// @description  删除500彩票网分析页面中的特定广告图片行、轮播图和悬浮广告；数据分析(shuju)交战历史赛果条+盘路条、欧赔实时(相对初盘升降)、亚盘初盘/实时终盘、快捷筛选、主客相同两态(同联=home2仅本联赛；全联=home2全联赛；优先.zhu)、相同赛事再点恢复全部、复制盘口同切换、复制表格(当前可见行同格式)；联赛勾选后重填欧赔/备注/亚盘；点击勾选框旁文字等同点击勾选框；盘路堆叠段等高；近期战绩「同联赛」默认开启且保持10场+左侧赛果序列；主客场块置顶、近期战绩表/图下移；近期战绩/主客场表亚盘列开关(默认关，不影响交战史)；队名定宽省略悬停全称；目标队主场胜左边框/客场胜右边框；主客场「主场/客场」下拉改精致按钮组+6/10场单按钮切换（场次两侧同步）；任一点击六表同联赛同步；交战列表头语义定位兼容登录多列；隐藏原生平均欧指/亚盘/盘路/大小/盘口列；交战史主客队名加宽；战绩表队名超长省略、亚盘定宽三列对齐不溢出；包含本场补齐本场行列格；澳门无亚盘时用马会(cid=122)补初盘/实时；腾讯云人机校验页自动勾选「确认你是真人」；2026改版(shuju-v2)交战史留在卡片内横向滚动、目录固定在视口右下角、全部赛事按钮留在表格右侧、战绩卡沿用新版网格；去掉右侧1388新人礼包/下载APP/客服悬浮条；胜平负保持方块，只用源站三色（胜#FA5252/#FFECE8、平#49BB63/#E8FFEA、负#1D7DDF/#E8F7FF）；主客场联赛勾选独占一行，主场/客场/方块条/按钮同一行；同联主客/全联主客先取全量再按队名筛，表格只显示场次下拉所选条数（默认6条）；战绩胜率旁用灰色小字显示不败率，避免和红色胜率抢读；赛前杯赛排名标主/客；国际足联排名变化红升绿降并加箭头
+// @description  删除500彩票网分析页面中的特定广告图片行、轮播图和悬浮广告；数据分析(shuju)交战历史赛果条+盘路条、欧赔实时(相对初盘升降)、亚盘初盘/实时终盘、快捷筛选、主客相同两态(同联=home2仅本联赛；全联=home2全联赛；优先.zhu)、相同赛事再点恢复全部、复制盘口同切换、复制表格(当前可见行同格式)；联赛勾选后重填欧赔/备注/亚盘；点击勾选框旁文字等同点击勾选框；盘路堆叠段等高；近期战绩「同联赛」默认开启且保持10场+左侧赛果序列；主客场块置顶、近期战绩表/图下移；近期战绩/主客场表亚盘列开关(默认关，不影响交战史)；队名定宽省略悬停全称；目标队主场胜左边框/客场胜右边框；主客场「主场/客场」下拉改精致按钮组+6/10场单按钮切换（场次两侧同步）；任一点击六表同联赛同步；交战列表头语义定位兼容登录多列；隐藏原生平均欧指/亚盘/盘路/大小/盘口列；交战史主客队名加宽；战绩表队名超长省略、亚盘定宽三列对齐不溢出；包含本场补齐本场行列格；澳门无亚盘时用马会(cid=122)补初盘/实时；腾讯云人机校验页自动勾选「确认你是真人」；2026改版(shuju-v2)交战史留在卡片内横向滚动、目录固定在视口右下角、全部赛事按钮留在表格右侧、战绩卡沿用新版网格；去掉右侧1388新人礼包/下载APP/客服悬浮条；胜平负保持方块，只用源站三色（胜#FA5252/#FFECE8、平#49BB63/#E8FFEA、负#1D7DDF/#E8F7FF）；主客场联赛勾选独占一行，主场/客场/方块条/按钮同一行；同联主客/全联主客先取全量再按队名筛，表格只显示场次下拉所选条数（默认6条）；战绩胜率旁用灰色小字显示不败率，避免和红色胜率抢读；赛前杯赛排名标主/客；左侧联赛积分榜本场主客分行上色（名次旁标主/客，不挤换行）；国际足联排名变化红升绿降并加箭头
 // @author       YourName
 // @match        https://odds.500.com/fenxi/*
 // @match        https://www.odds.500.com/fenxi/*
@@ -3946,7 +3946,10 @@
         });
     }
 
-    /** 只读当前可见格：初盘=备注列，终盘=实时列。不另打 ajax，避免复制时封 IP */
+    /**
+     * 只读当前可见格：初盘=备注列，终盘=实时列。不另打 ajax，避免复制时封 IP。
+     * 剪贴板格式与页面展示不同，约定见同目录「交战历史-复制表格.md」。
+     */
     function buildJiaozhanHandicapCopyText(table, pairs) {
         const cols = getJiaozhanYapanBeizhuIndices(table);
         const lines = [];
@@ -6594,21 +6597,70 @@
     }
 
     function injectStandingsMarkStyle() {
-        const id = 'tm500-standings-mark-style-2';
-        const legacy = document.getElementById('tm500-standings-mark-style');
-        if (legacy) legacy.remove();
+        const id = 'tm500-standings-mark-style-8';
+        const legacyIds = [
+            'tm500-standings-mark-style',
+            'tm500-standings-mark-style-2',
+            'tm500-standings-mark-style-3',
+            'tm500-standings-mark-style-4',
+            'tm500-standings-mark-style-5',
+            'tm500-standings-mark-style-6',
+            'tm500-standings-mark-style-7'
+        ];
+        let li;
+        for (li = 0; li < legacyIds.length; li++) {
+            const legacy = document.getElementById(legacyIds[li]);
+            if (legacy) legacy.remove();
+        }
         if (document.getElementById(id)) return;
         const s = document.createElement('style');
         s.id = id;
         s.textContent =
+            /* 原宽 132px。加宽后用负 margin 往左长，右边缘不动，不盖住右侧正文 */
+            '.odds_nav_jfb,.odds-league-board{' +
+            'width:168px!important;margin-left:-36px!important;}' +
+            '.odds_nav_jfb .hd_jfb,.odds-league-board .hd_jfb,' +
+            '.odds_nav_jfb .hd_box.hd_jfb{' +
+            'width:166px!important;box-sizing:border-box!important;}' +
+            '.odds_nav_jfb .hd_jfb table,.odds-league-board .hd_jfb table{' +
+            'width:100%!important;table-layout:auto!important;}' +
+            '.odds_nav_jfb .hd_jfb td,.odds-league-board .hd_jfb td{' +
+            'width:auto!important;box-sizing:border-box!important;}' +
+            '.odds_nav_jfb .hd_jfb td:first-child,.odds-league-board .hd_jfb td:first-child{' +
+            'width:28px!important;min-width:28px!important;max-width:28px!important;' +
+            'padding:0!important;white-space:nowrap!important;' +
+            'overflow:hidden!important;text-align:center!important;box-shadow:none!important;}' +
+            '.odds_nav_jfb .hd_jfb td.align_left,.odds-league-board .hd_jfb td.align_left{' +
+            'width:auto!important;min-width:0!important;padding-left:4px!important;' +
+            'white-space:nowrap!important;overflow:visible!important;text-overflow:clip!important;}' +
+            '.odds_nav_jfb .hd_jfb td:last-child,.odds-league-board .hd_jfb td:last-child{' +
+            'width:34px!important;min-width:34px!important;max-width:34px!important;' +
+            'white-space:nowrap!important;text-align:center!important;}' +
+            '.odds_nav_jfb .hd_jfb td[colspan],.odds-league-board .hd_jfb td[colspan],' +
+            '.odds_nav_jfb .hd_jfb td.odds-league-updated,' +
+            '.odds-league-board .hd_jfb td.odds-league-updated{' +
+            'width:auto!important;min-width:0!important;max-width:none!important;' +
+            'white-space:normal!important;text-align:center!important;}' +
+            '.odds_nav_jfb tr.tm500-jfb-home > td,.odds-league-board tr.tm500-jfb-home > td{' +
+            'background:#FFF1F0!important;}' +
+            '.odds_nav_jfb tr.tm500-jfb-away > td,.odds-league-board tr.tm500-jfb-away > td{' +
+            'background:#F0F7FF!important;}' +
+            '.odds_nav_jfb tr.tm500-jfb-home a,.odds-league-board tr.tm500-jfb-home a{' +
+            'color:#FA5252!important;font-weight:700;}' +
+            '.odds_nav_jfb tr.tm500-jfb-away a,.odds-league-board tr.tm500-jfb-away a{' +
+            'color:#1D7DDF!important;font-weight:700;}' +
+            '.odds_nav_jfb .tm500-st-tag,.odds-league-board .tm500-st-tag,' +
+            '#shuju-standings .tm500-st-tag{' +
+            'display:inline-block;margin-left:2px;padding:0 2px;border-radius:2px;' +
+            'font-size:10px;font-weight:700;line-height:14px;vertical-align:middle;' +
+            'white-space:nowrap;' +
+            '}' +
+            '.odds_nav_jfb .tm500-st-tag-home,.odds-league-board .tm500-st-tag-home,' +
+            '#shuju-standings .tm500-st-tag-home{color:#FA5252;background:#fff;border:1px solid #FA5252;}' +
+            '.odds_nav_jfb .tm500-st-tag-away,.odds-league-board .tm500-st-tag-away,' +
+            '#shuju-standings .tm500-st-tag-away{color:#1D7DDF;background:#fff;border:1px solid #1D7DDF;}' +
             '#shuju-standings tr.tm500-st-home > td{background:#FFF1F0!important;}' +
             '#shuju-standings tr.tm500-st-away > td{background:#F0F7FF!important;}' +
-            '#shuju-standings .tm500-st-tag{' +
-            'display:inline-block;margin-left:6px;padding:0 4px;border-radius:2px;' +
-            'font-size:12px;font-weight:600;line-height:16px;vertical-align:1px;' +
-            '}' +
-            '#shuju-standings .tm500-st-tag-home{color:#FA5252;background:#FFECE8;}' +
-            '#shuju-standings .tm500-st-tag-away{color:#1D7DDF;background:#E8F7FF;}' +
             '#shuju-standings .tm500-rk-up{color:#FA5252!important;font-weight:600;}' +
             '#shuju-standings .tm500-rk-down{color:#49BB63!important;font-weight:600;}' +
             '#shuju-standings .tm500-rk-flat{color:#9A9A9A!important;}' +
@@ -6670,6 +6722,46 @@
         return '';
     }
 
+    function paintStandingsSideTag(host, side) {
+        if (!host) return;
+        const want = side === 'home' ? '主' : (side === 'away' ? '客' : '');
+        const old = host.querySelector('.tm500-st-tag');
+        if (!want) {
+            if (old) old.remove();
+            return;
+        }
+        if (old && old.textContent === want &&
+            ((want === '主' && old.classList.contains('tm500-st-tag-home')) ||
+                (want === '客' && old.classList.contains('tm500-st-tag-away')))) {
+            return;
+        }
+        if (old) old.remove();
+        const tag = document.createElement('span');
+        tag.className = 'tm500-st-tag ' + (side === 'home' ? 'tm500-st-tag-home' : 'tm500-st-tag-away');
+        tag.textContent = want;
+        host.appendChild(tag);
+    }
+
+    /** 清掉误加在「赛前联赛积分排名」左右色块上的 class / 标签 */
+    function clearLeaguePairStandingsMarks() {
+        const box = standingsTitleBox('联赛积分');
+        if (!box) return;
+        const root = box.classList.contains('M_box') ? box : (box.closest('.M_box') || box);
+        if (!root) return;
+        const marked = root.querySelectorAll(
+            '.tm500-st-home-block, .tm500-st-away-block, .tm500-st-home-name, .tm500-st-away-name'
+        );
+        let i;
+        for (i = 0; i < marked.length; i++) {
+            marked[i].classList.remove(
+                'tm500-st-home-block', 'tm500-st-away-block',
+                'tm500-st-home-name', 'tm500-st-away-name'
+            );
+        }
+        const tags = root.querySelectorAll('.tm500-st-tag');
+        for (i = 0; i < tags.length; i++) tags[i].remove();
+    }
+
     /** 赛前杯赛排名：高亮本场主队、客队，并在队名后加「主 / 客」 */
     function markCupStandingsHomeAway() {
         const box = standingsTitleBox('赛前杯赛排名');
@@ -6705,12 +6797,50 @@
                     ((want === '主' && markedHome) || (want === '客' && markedAway))) continue;
                 tr.classList.remove('tm500-st-home', 'tm500-st-away');
                 tr.classList.add(side === 'home' ? 'tm500-st-home' : 'tm500-st-away');
-                if (old) old.remove();
-                const tag = document.createElement('span');
-                tag.className = 'tm500-st-tag ' + (side === 'home' ? 'tm500-st-tag-home' : 'tm500-st-tag-away');
-                tag.textContent = want;
-                td.appendChild(tag);
+                paintStandingsSideTag(td, side);
             }
+        }
+    }
+
+    /**
+     * 左侧导航「联赛积分榜」(.odds_nav_jfb / .odds-league-board)：
+     * 站点给本场两队都加 jfb_this，颜色一样分不清主客。
+     * 按页头主客队名分行：主队红、客队蓝。名次列不放标签，避免挡住排名。
+     */
+    function markOddsNavLeagueBoardHomeAway() {
+        const root = document.querySelector('.odds_nav_jfb.odds-league-board') ||
+            document.querySelector('.odds_nav_jfb') ||
+            document.querySelector('.odds-league-board');
+        if (!root) return;
+        const table = root.querySelector('.hd_jfb table') || root.querySelector('table');
+        if (!table) return;
+        const fix = getJiaozhanHeaderTeamNames() || getJiaozhanFixtureHomeAwayNames();
+        if (!fix || !fix.home || !fix.away) return;
+        const rows = table.querySelectorAll('tr');
+        let i;
+        for (i = 0; i < rows.length; i++) {
+            const tr = rows[i];
+            const nameTd = tr.querySelector('td.align_left') ||
+                (tr.children.length >= 2 ? tr.children[1] : null);
+            if (!nameTd) continue;
+            const rankTd = tr.children[0];
+            if (rankTd && rankTd !== nameTd) paintStandingsSideTag(rankTd, '');
+            const side = standingsSideOfTeam(standingsCellTeamName(nameTd), fix);
+            const markedHome = tr.classList.contains('tm500-jfb-home');
+            const markedAway = tr.classList.contains('tm500-jfb-away');
+            if (!side) {
+                if (!markedHome && !markedAway && !nameTd.querySelector('.tm500-st-tag')) continue;
+                tr.classList.remove('tm500-jfb-home', 'tm500-jfb-away');
+                paintStandingsSideTag(nameTd, '');
+                continue;
+            }
+            tr.classList.remove('tm500-jfb-home', 'tm500-jfb-away');
+            tr.classList.add(side === 'home' ? 'tm500-jfb-home' : 'tm500-jfb-away');
+            if ((side === 'home' && markedHome) || (side === 'away' && markedAway)) {
+                paintStandingsSideTag(nameTd, side);
+                continue;
+            }
+            paintStandingsSideTag(nameTd, side);
         }
     }
 
@@ -6769,10 +6899,14 @@
     }
 
     function refreshStandingsMarks() {
-        if (!isShujuFenxiPage() || !document.getElementById('shuju-standings')) return;
+        if (!isShujuFenxiPage()) return;
         injectStandingsMarkStyle();
-        markCupStandingsHomeAway();
-        markFifaRankingChanges();
+        markOddsNavLeagueBoardHomeAway();
+        if (document.getElementById('shuju-standings')) {
+            clearLeaguePairStandingsMarks();
+            markCupStandingsHomeAway();
+            markFifaRankingChanges();
+        }
     }
 
     function startStandingsMarks() {
@@ -6786,9 +6920,13 @@
             refreshStandingsMarks();
             if (++n >= 20) clearInterval(iv);
         }, 400);
-        const root = document.getElementById('shuju-standings');
-        if (root) {
-            new MutationObserver(deb).observe(root, { childList: true, subtree: true });
+        const standings = document.getElementById('shuju-standings');
+        if (standings) {
+            new MutationObserver(deb).observe(standings, { childList: true, subtree: true });
+        }
+        const jfb = document.querySelector('.odds_nav_jfb, .odds-league-board');
+        if (jfb) {
+            new MutationObserver(deb).observe(jfb, { childList: true, subtree: true });
         }
     }
 
