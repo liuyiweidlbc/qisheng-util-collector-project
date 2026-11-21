@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Titan007 阵容身价统计
 // @namespace    https://titan007.com/
-// @version      1.8.107
-// @description  在 detail 阵容页解析并展示两队总身价、首发身价、上场身价（首发+换入替补）、首发平均年龄，并显示主客身价倍数与各线（门将/后卫/中场/前锋）身价；首发/替补标注身价·年龄·身高，点击循环；国家队比赛可再切到俱乐部名；悬停球员卡片在生日右侧显示年龄；「预计阵容」或「首发阵容」旁小图标点击切换显示球员国籍（取自悬停提示），右侧足球图标点击后在有进球球员上方显示进球图标和进球数，替补和伤停标在姓名后面，两队总进球显示在首发图左上角和右上角；换人开关默认把已换上的替补放到首发位置，可切回网页原始首发并记住；收起为小方块，Esc 打开/折叠；进球换人图标移到头像旁；点击主教练在新页面打开。右侧快捷栏在「球员身价」上方增加「主教练」（F2，先客后主）。嵌入窗口从主教练标题行开始。首发/上场身价在中场线最上方；主队、客队各线身价细堆叠条分别在首发图左下角、右下角。替补换入箭头右侧用浅色标出被换下球员的号码和名字。对比首发图中间显示两队首发/上场身价、均龄、主教练和比分；拼成相对本场标出是否换帅、是否变阵。对比图上的进球按钮与本页相同：点击显示全部赛事进球，右击只显示相同联赛。
+// @version      1.8.109
+// @description  在 detail 阵容页解析并展示两队总身价、首发身价、上场身价（首发+换入替补）、首发平均年龄，并显示主客身价倍数与各线（门将/后卫/中场/前锋）身价；首发/替补标注身价·年龄·身高，点击循环；国家队比赛可再切到俱乐部名；悬停球员卡片在生日右侧显示年龄；「预计阵容」或「首发阵容」旁小图标点击切换显示球员国籍（取自悬停提示），右侧足球图标点击后在有进球球员上方显示进球图标和进球数，替补和伤停标在姓名后面，两队总进球显示在首发图左上角和右上角，其下浅色小字显示图上阵容总进球，原始首发标「首」，换人开关切到替补上场后标「上」；换人开关默认把已换上的替补放到首发位置，可切回网页原始首发并记住；收起为小方块，Esc 打开/折叠；进球换人图标移到头像旁；点击主教练在新页面打开。右侧快捷栏在「球员身价」上方增加「主教练」（F2，先客后主）。嵌入窗口从主教练标题行开始。首发/上场身价在中场线最上方；主队、客队各线身价细堆叠条分别在首发图左下角、右下角。替补换入箭头右侧用浅色标出被换下球员的号码和名字。对比首发图中间显示两队首发/上场身价、均龄、主教练和比分；拼成相对本场标出是否换帅、是否变阵。对比图上的进球按钮与本页相同：点击显示全部赛事进球，右击只显示相同联赛。
 // @match        https://live.titan007.com/detail/*
 // @match        http://live.titan007.com/detail/*
 // @run-at       document-end
@@ -19,7 +19,7 @@
 
   const PANEL_ID = 'tm-lineup-value-panel';
   const STYLE_ID = 'tm-lineup-value-style';
-  const SCRIPT_VERSION = '1.8.107';
+  const SCRIPT_VERSION = '1.8.109';
   const METRIC_STORAGE_KEY = 'tm-lv-starter-metric-mode';
   const VALUE_AGE_STORAGE_KEY = 'tm-lv-starter-value-with-age';
   const NAT_STORAGE_KEY = 'tm-lv-show-nat';
@@ -633,6 +633,22 @@
     });
   }
 
+  /** 当前首发图上这一侧球员的进球合计。换人开关打开时图上已是替补上场后的阵容。 */
+  function pitchXiGoalTotal(box, side, goalMap) {
+    const root = box.querySelector('.plays .' + (side === 'home' ? 'home' : 'guest'));
+    if (!root) return 0;
+    const seen = {};
+    let total = 0;
+    root.querySelectorAll('.play').forEach(function (playEl) {
+      const id = playerId(playEl);
+      if (!id || seen[id]) return;
+      seen[id] = 1;
+      const goals = goalMap[String(id)];
+      if (goals > 0) total += goals;
+    });
+    return total;
+  }
+
   function renderGoalMarks() {
     document.querySelectorAll('.tm-lv-goal, .tm-lv-goal-sum').forEach(function (el) {
       el.remove();
@@ -673,8 +689,20 @@
           const leagueLabel =
             item.side === 'home' ? goalPack.homeLeagueName : goalPack.awayLeagueName;
           const comp = goalLeagueOnly ? leagueLabel || goalPack.leagueName || '相同联赛' : '全部赛事';
-          sum.title = comp + '总进球';
-          sum.innerHTML = BALL_ICON + '<span>' + item.total + '</span>';
+          const xiTotal = pitchXiGoalTotal(box, item.side, goalMap);
+          const xiMark = showPitchSubs ? '上' : '首';
+          const xiLabel = showPitchSubs ? '上场阵容总进球' : '首发总进球';
+          sum.title = comp + '总进球 ' + item.total + '，' + xiLabel + ' ' + xiTotal;
+          sum.innerHTML =
+            '<span class="tm-lv-goal-sum-row">' +
+            BALL_ICON +
+            '<span>' +
+            item.total +
+            '</span></span><span class="tm-lv-goal-sum-xi"><span class="tm-lv-goal-sum-tag">' +
+            xiMark +
+            '</span>' +
+            xiTotal +
+            '</span>';
           plays.appendChild(sum);
         });
       }
@@ -4817,6 +4845,9 @@
       n.classList.contains('tm-lv-nat') ||
       n.classList.contains('tm-lv-goal') ||
       n.classList.contains('tm-lv-goal-sum') ||
+      n.classList.contains('tm-lv-goal-sum-row') ||
+      n.classList.contains('tm-lv-goal-sum-xi') ||
+      n.classList.contains('tm-lv-goal-sum-tag') ||
       n.classList.contains('tm-lv-goal-btn') ||
       n.classList.contains('tm-lv-pitch-btn')
     );
@@ -6019,10 +6050,11 @@
       'top: 8px;' +
       'z-index: 8;' +
       'display: inline-flex;' +
-      'align-items: center;' +
-      'gap: 1px;' +
+      'flex-direction: column;' +
+      'align-items: flex-end;' +
+      'gap: 0;' +
       'margin: 0;' +
-      'padding: 1px 6px 1px 3px;' +
+      'padding: 1px 6px 2px 4px;' +
       'border-radius: 10px;' +
       'background: rgba(255,255,255,0.92);' +
       'color: #166534;' +
@@ -6045,6 +6077,24 @@
       'width: auto !important;' +
       'height: auto !important;' +
       'min-height: 0 !important;' +
+      '}' +
+      '#matchBox2 .plays > .tm-lv-goal-sum .tm-lv-goal-sum-row {' +
+      'display: inline-flex !important;' +
+      'align-items: center;' +
+      'gap: 1px;' +
+      '}' +
+      '#matchBox2 .plays > .tm-lv-goal-sum .tm-lv-goal-sum-xi {' +
+      'display: block !important;' +
+      'color: #94a3b8;' +
+      'font-size: 11px;' +
+      'font-weight: 600;' +
+      'line-height: 12px;' +
+      'letter-spacing: 0.02em;' +
+      '}' +
+      '#matchBox2 .plays > .tm-lv-goal-sum .tm-lv-goal-sum-tag {' +
+      'display: inline !important;' +
+      'margin-right: 2px;' +
+      'font-weight: 700;' +
       '}' +
       '#matchBox2 .plays .playBox .play span > .tm-lv-goal {' +
       'position: absolute !important;' +
