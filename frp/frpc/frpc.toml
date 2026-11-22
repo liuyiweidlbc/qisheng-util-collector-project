@@ -1,0 +1,28 @@
+serverAddr = "8.210.220.156"
+serverPort = 7688
+log.to = "./frpc.log"
+auth.method = "token"
+auth.token = "unomypwd"
+
+
+[[proxies]]
+name = "monkey-api-server"
+type = "tcp"
+localIP = "127.0.0.1"
+localPort = 9999
+remotePort = 9999
+
+
+[[proxies]]
+name = "nginx-proxy-http"
+type = "tcp"
+localIP = "0.0.0.0"
+localPort = 80
+remotePort = 80
+
+[[proxies]]
+name = "proxy-xxh1"
+type = "tcp"
+localIP = "0.0.0.0"
+localPort = 22
+remotePort = 1022
