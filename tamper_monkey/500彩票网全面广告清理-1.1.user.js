@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         500彩票网全面广告清理
 // @namespace    http://tampermonkey.net/
-// @version      1.9.119
+// @version      1.9.122
 // @run-at       document-idle
 // @description  删除500彩票网分析页面中的特定广告图片行、轮播图和悬浮广告；数据分析(shuju)交战历史赛果条+盘路条、欧赔实时(相对初盘升降)、亚盘初盘/实时终盘、快捷筛选、主客相同两态(同联=home2仅本联赛；全联=home2全联赛；优先.zhu)、相同赛事再点恢复全部、复制盘口同切换、复制表格(当前可见行同格式)；联赛勾选后重填欧赔/备注/亚盘；点击勾选框旁文字等同点击勾选框；盘路堆叠段等高；近期战绩「同联赛」默认开启且保持10场+左侧赛果序列；主客场块置顶、近期战绩表/图下移；近期战绩/主客场表亚盘列开关(默认关，不影响交战史)；队名定宽省略悬停全称；目标队主场胜左边框/客场胜右边框；主客场「主场/客场」下拉改精致按钮组+6/10场单按钮切换（场次两侧同步）；任一点击六表同联赛同步；交战列表头语义定位兼容登录多列；隐藏原生平均欧指/亚盘/盘路/大小/盘口列；交战史主客队名加宽；战绩表队名超长省略、亚盘定宽三列对齐不溢出；包含本场补齐本场行列格；澳门无亚盘时用马会(cid=122)补初盘/实时；腾讯云人机校验页自动勾选「确认你是真人」；2026改版(shuju-v2)交战史留在卡片内横向滚动、目录固定在视口右下角、全部赛事按钮留在表格右侧、战绩卡沿用新版网格；去掉右侧1388新人礼包/下载APP/客服悬浮条；胜平负保持方块，只用源站三色（胜#FA5252/#FFECE8、平#49BB63/#E8FFEA、负#1D7DDF/#E8F7FF）；主客场联赛勾选独占一行，主场/客场/方块条/按钮同一行；同联主客/全联主客先取全量再按队名筛，表格只显示场次下拉所选条数（默认6条）；战绩胜率旁用灰色小字显示不败率，避免和红色胜率抢读；赛前杯赛排名标主/客；左侧联赛积分榜本场主客分行上色（名次旁标主/客，不挤换行）；国际足联排名变化红升绿降并加箭头
 // @author       YourName
@@ -22,6 +22,10 @@
 // @match        https://ssl.captcha.qq.com/*
 // @match        https://captcha.gtimg.com/*
 // @include      /^https?:\/\/(www\.)?odds\.500\.com\/fenxi(\/|$|\?|#)/
+// @match        https://live.500.com/
+// @match        https://live.500.com/*
+// @match        http://live.500.com/
+// @match        http://live.500.com/*
 // @grant        none
 // ==/UserScript==
 
@@ -6955,6 +6959,466 @@
         }
     }
 
+    function isLiveScorePage() {
+        return /(^|\.)live\.500\.com$/i.test(location.hostname);
+    }
+
+    /**
+     * 即时比分「胜负奖金」三格：首赔=主胜、平赔=平、末赔=客胜。
+     * 数据在 window.liveOddsList[fid].sp，页面写入 td.bf_op 的三个 span。
+     */
+    function paintLiveSpfOddsCell(td) {
+        if (!td) return;
+        const spans = td.querySelectorAll('span');
+        const roles = ['tm500-sp-home', 'tm500-sp-draw', 'tm500-sp-away'];
+        let i;
+        for (i = 0; i < spans.length; i++) {
+            spans[i].classList.remove('tm500-sp-home', 'tm500-sp-draw', 'tm500-sp-away');
+        }
+        const sel = document.getElementById('sel_odds');
+        if (sel && sel.value && sel.value !== 'sp') return;
+        if (spans.length < 3) return;
+        for (i = 0; i < 3; i++) {
+            const text = (spans[i].textContent || '').replace(/\s/g, '');
+            if (!text || text === '-' || text === '—') continue;
+            spans[i].classList.add(roles[i]);
+        }
+    }
+
+    function paintLiveSpfOdds() {
+        const table = document.getElementById('table_match');
+        if (!table) return;
+        const cells = table.querySelectorAll('td.bf_op');
+        let i;
+        for (i = 0; i < cells.length; i++) paintLiveSpfOddsCell(cells[i]);
+    }
+
+    function liveSpSortValue(tr, index) {
+        const fid = tr.getAttribute('fid');
+        const list = window.liveOddsList;
+        if (fid && list && list[fid] && list[fid].sp) {
+            const n = parseFloat(list[fid].sp[index]);
+            if (isFinite(n) && n > 0) return n;
+        }
+        const spans = tr.querySelectorAll('td.bf_op span');
+        if (spans.length > index) {
+            const n = parseFloat((spans[index].textContent || '').replace(/\s/g, ''));
+            if (isFinite(n) && n > 0) return n;
+        }
+        return Infinity;
+    }
+
+    function sortLiveBoardBySp(index) {
+        const table = document.getElementById('table_match');
+        if (!table) return;
+        const tbody = table.tBodies && table.tBodies[0];
+        if (!tbody) return;
+        const rows = Array.prototype.slice.call(tbody.querySelectorAll('tr[fid]'));
+        rows.sort(function(a, b) {
+            const av = liveSpSortValue(a, index);
+            const bv = liveSpSortValue(b, index);
+            if (av !== bv) return av - bv;
+            const ao = parseInt(a.getAttribute('order') || '0', 10);
+            const bo = parseInt(b.getAttribute('order') || '0', 10);
+            return ao - bo;
+        });
+        let i;
+        for (i = 0; i < rows.length; i++) tbody.appendChild(rows[i]);
+    }
+
+    function injectLiveBoardStyle() {
+        const id = 'tm500-live-board-style-2';
+        const old = document.getElementById('tm500-live-board-style');
+        if (old) old.remove();
+        if (document.getElementById(id)) return;
+        const s = document.createElement('style');
+        s.id = id;
+        s.textContent =
+            '#table_match td.bf_op span.tm500-sp-home{background:#FFECE8!important;color:#FA5252!important;}' +
+            '#table_match td.bf_op span.tm500-sp-draw{background:#E8FFEA!important;color:#49BB63!important;}' +
+            '#table_match td.bf_op span.tm500-sp-away{background:#E8F7FF!important;color:#1D7DDF!important;}' +
+            '#table_match td.bf_op span.op4{box-shadow:inset 0 0 0 1px currentColor;}' +
+            '#tm500-live-sort{' +
+            'position:fixed;z-index:10020;display:flex;flex-direction:row;gap:6px;align-items:flex-start;' +
+            '}' +
+            '#tm500-live-sort button{' +
+            'padding:4px 8px;border:1px solid #C9D4E5;border-radius:4px;' +
+            'background:#fff;color:#234;font-size:12px;line-height:18px;cursor:pointer;' +
+            'box-shadow:0 1px 4px rgba(0,0,0,.12);white-space:nowrap;' +
+            '}' +
+            '#tm500-live-sort button.tm500-on{background:#E8F7FF;border-color:#1D7DDF;color:#1D7DDF;font-weight:700;}' +
+            '#tm500-live-pk-wrap{position:relative;}' +
+            '#tm500-live-pk{' +
+            'display:none;position:absolute;top:calc(100% + 6px);right:0;' +
+            'min-width:228px;padding:8px;background:#fff;border:1px solid #D5DEEA;border-radius:8px;' +
+            'box-shadow:0 8px 24px rgba(15,35,60,.18);' +
+            '}' +
+            '#tm500-live-pk.tm500-open{display:block;}' +
+            '#tm500-live-pk .tm500-live-pk-title{font-size:12px;color:#667;line-height:16px;margin-bottom:4px;}' +
+            '#tm500-live-pk .tm500-pk-row{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:4px;}' +
+            '#tm500-live-pk .tm500-pk-row.tm500-pk-mid{grid-template-columns:1fr;}' +
+            '#tm500-live-pk .tm500-pk-row button{width:100%;padding:3px 6px;font-size:12px;}' +
+            '#tm500-live-pk button.tm500-pk-empty{visibility:hidden;pointer-events:none;box-shadow:none;}' +
+            '#table_match .pk a[data-ao]{cursor:pointer;}' +
+            '#table_match .pk a.tm500-pk-on{background:#1D7DDF!important;color:#fff!important;border-radius:3px;}' +
+            '.home2026-right-float,#pc_ad_hf,#pc_ad_cc{display:none!important;}';
+        (document.head || document.documentElement).appendChild(s);
+    }
+
+    function ensureLiveSortButtons() {
+        if (document.getElementById('tm500-live-sort')) return;
+        if (!document.getElementById('table_match')) return;
+        const box = document.createElement('div');
+        box.id = 'tm500-live-sort';
+        const specs = [
+            { index: 0, text: '主场首赔（升序）' },
+            { index: 2, text: '客场首赔（升序）' }
+        ];
+        let i;
+        for (i = 0; i < specs.length; i++) {
+            (function(spec) {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.setAttribute('data-sort', String(spec.index));
+                btn.textContent = spec.text;
+                btn.addEventListener('click', function(e) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    sortLiveBoardBySp(spec.index);
+                    const all = box.querySelectorAll('button[data-sort]');
+                    let j;
+                    for (j = 0; j < all.length; j++) all[j].classList.remove('tm500-on');
+                    btn.classList.add('tm500-on');
+                });
+                box.appendChild(btn);
+            })(specs[i]);
+        }
+        const wrap = document.createElement('div');
+        wrap.id = 'tm500-live-pk-wrap';
+        const pkBtn = document.createElement('button');
+        pkBtn.type = 'button';
+        pkBtn.id = 'tm500-live-pk-btn';
+        pkBtn.textContent = '亚盘';
+        pkBtn.setAttribute('title', '弹出亚盘筛选。左击多选，右击单选');
+        pkBtn.addEventListener('click', function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            setLivePkOpen(!livePkOpen);
+        });
+        const pk = document.createElement('div');
+        pk.id = 'tm500-live-pk';
+        wrap.appendChild(pkBtn);
+        wrap.appendChild(pk);
+        box.appendChild(wrap);
+        document.body.appendChild(box);
+        refreshLivePkChips();
+        placeLiveSortBar();
+    }
+
+    function placeLiveSortBar() {
+        const box = document.getElementById('tm500-live-sort');
+        const table = document.getElementById('table_match');
+        if (!box || !table) return;
+        const head = table.querySelector('thead') || table;
+        const rect = head.getBoundingClientRect();
+        const w = box.offsetWidth || 0;
+        const h = box.offsetHeight || 0;
+        let left = rect.right - w - 6;
+        if (left < 8) left = 8;
+        if (left + w > window.innerWidth - 8) left = Math.max(8, window.innerWidth - w - 8);
+        let top = rect.top + Math.max(0, (rect.height - h) / 2);
+        if (rect.bottom < 36 || top < 8) top = 8;
+        box.style.left = Math.round(left) + 'px';
+        box.style.top = Math.round(top) + 'px';
+        box.style.right = 'auto';
+    }
+
+    let livePkOpen = false;
+
+    function setLivePkOpen(on) {
+        livePkOpen = !!on;
+        const panel = document.getElementById('tm500-live-pk');
+        if (panel) panel.classList.toggle('tm500-open', livePkOpen);
+        const btn = document.getElementById('tm500-live-pk-btn');
+        if (btn) btn.classList.toggle('tm500-on', livePkOpen || Object.keys(livePkSelected).length > 0);
+    }
+
+    const livePkSelected = {};
+    let livePkNamesKey = '';
+
+    function livePkLabel(el) {
+        return String((el && (el.getAttribute('data-ao') || el.textContent)) || '').replace(/\s+/g, '');
+    }
+
+    function livePkRank(name) {
+        const defs = [
+            ['受两球半/三球', -2.75], ['受两球/两球半', -2.25], ['受球半/两球', -1.75],
+            ['受一球/球半', -1.25], ['受半球/一球', -0.75], ['受平手/半球', -0.25],
+            ['受两球半', -2.5], ['受两球', -2], ['受球半', -1.5], ['受一球', -1], ['受半球', -0.5],
+            ['两球半/三球', 2.75], ['两球/两球半', 2.25], ['球半/两球', 1.75],
+            ['一球/球半', 1.25], ['半球/一球', 0.75], ['平手/半球', 0.25],
+            ['两球半', 2.5], ['两球', 2], ['球半', 1.5], ['一球', 1], ['半球', 0.5],
+            ['平手', 0]
+        ];
+        let i;
+        for (i = 0; i < defs.length; i++) {
+            if (name === defs[i][0]) return defs[i][1];
+        }
+        return 99;
+    }
+
+    function collectLivePkNames() {
+        const seen = {};
+        const out = [];
+        const links = document.querySelectorAll('#table_match .pk a[data-ao]');
+        let i;
+        for (i = 0; i < links.length; i++) {
+            const name = livePkLabel(links[i]);
+            if (!name || seen[name]) continue;
+            seen[name] = 1;
+            out.push(name);
+        }
+        out.sort(function(a, b) {
+            return livePkRank(a) - livePkRank(b);
+        });
+        return out;
+    }
+
+    function applyLivePkFilter() {
+        const keys = Object.keys(livePkSelected);
+        const active = keys.length > 0;
+        const rows = document.querySelectorAll('#table_match tr[fid]');
+        let i;
+        for (i = 0; i < rows.length; i++) {
+            const tr = rows[i];
+            const a = tr.querySelector('.pk a[data-ao]');
+            const name = a ? livePkLabel(a) : '';
+            const on = !!(name && livePkSelected[name]);
+            if (a) {
+                a.classList.toggle('tm500-pk-on', on);
+                a.setAttribute('title', '左击多选，右击单选');
+            }
+            tr.style.display = (!active || on) ? '' : 'none';
+        }
+        const chips = document.querySelectorAll('#tm500-live-pk button[data-pk]');
+        for (i = 0; i < chips.length; i++) {
+            const name = chips[i].getAttribute('data-pk');
+            chips[i].classList.toggle('tm500-on', !!livePkSelected[name]);
+        }
+        const pkBtn = document.getElementById('tm500-live-pk-btn');
+        if (pkBtn) {
+            const n = keys.length;
+            pkBtn.textContent = n ? ('亚盘(' + n + ')') : '亚盘';
+            pkBtn.classList.toggle('tm500-on', livePkOpen || n > 0);
+        }
+    }
+
+    function livePkRows(present) {
+        const ladder = [
+            { mid: '平手' },
+            { left: '受平手/半球', right: '平手/半球' },
+            { left: '受半球', right: '半球' },
+            { left: '受半球/一球', right: '半球/一球' },
+            { left: '受一球', right: '一球' },
+            { left: '受一球/球半', right: '一球/球半' },
+            { left: '受球半', right: '球半' },
+            { left: '受球半/两球', right: '球半/两球' },
+            { left: '受两球', right: '两球' },
+            { left: '受两球/两球半', right: '两球/两球半' },
+            { left: '受两球半', right: '两球半' },
+            { left: '受两球半/三球', right: '两球半/三球' }
+        ];
+        const used = {};
+        const rows = [];
+        let i;
+        for (i = 0; i < ladder.length; i++) {
+            const row = ladder[i];
+            if (row.mid) {
+                if (!present[row.mid]) continue;
+                used[row.mid] = 1;
+                rows.push(row);
+                continue;
+            }
+            if (!present[row.left] && !present[row.right]) continue;
+            used[row.left] = 1;
+            used[row.right] = 1;
+            rows.push(row);
+        }
+        return { rows: rows, used: used };
+    }
+
+    function appendLivePkButton(parent, name, enabled) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = name || '';
+        if (enabled && name) btn.setAttribute('data-pk', name);
+        else btn.className = 'tm500-pk-empty';
+        parent.appendChild(btn);
+    }
+
+    function refreshLivePkChips() {
+        const box = document.getElementById('tm500-live-pk');
+        if (!box) return;
+        const names = collectLivePkNames();
+        const present = {};
+        let i;
+        for (i = 0; i < names.length; i++) present[names[i]] = 1;
+        const built = livePkRows(present);
+        const extra = [];
+        for (i = 0; i < names.length; i++) {
+            if (!built.used[names[i]]) extra.push(names[i]);
+        }
+        const key = names.join('\n');
+        if (key !== livePkNamesKey) {
+            livePkNamesKey = key;
+            const opened = box.classList.contains('tm500-open');
+            box.textContent = '';
+            const title = document.createElement('div');
+            title.className = 'tm500-live-pk-title';
+            title.textContent = '左击多选，右击单选。受让在左，让球在右';
+            box.appendChild(title);
+            for (i = 0; i < built.rows.length; i++) {
+                const row = built.rows[i];
+                const line = document.createElement('div');
+                line.className = 'tm500-pk-row' + (row.mid ? ' tm500-pk-mid' : '');
+                if (row.mid) {
+                    appendLivePkButton(line, row.mid, true);
+                } else {
+                    appendLivePkButton(line, row.left, !!present[row.left]);
+                    appendLivePkButton(line, row.right, !!present[row.right]);
+                }
+                box.appendChild(line);
+            }
+            for (i = 0; i < extra.length; i++) {
+                const line = document.createElement('div');
+                line.className = 'tm500-pk-row tm500-pk-mid';
+                appendLivePkButton(line, extra[i], true);
+                box.appendChild(line);
+            }
+            if (opened) box.classList.add('tm500-open');
+        }
+        applyLivePkFilter();
+    }
+
+    function livePkNameFromEvent(e) {
+        const t = e.target;
+        if (!t || !t.closest) return '';
+        const chip = t.closest('#tm500-live-pk button[data-pk]');
+        if (chip) return chip.getAttribute('data-pk') || '';
+        const a = t.closest('#table_match .pk a[data-ao]');
+        return a ? livePkLabel(a) : '';
+    }
+
+    function chooseLivePk(name, exclusive) {
+        if (!name) return;
+        if (exclusive) {
+            const keys = Object.keys(livePkSelected);
+            const onlyThis = keys.length === 1 && keys[0] === name;
+            let i;
+            for (i = 0; i < keys.length; i++) delete livePkSelected[keys[i]];
+            if (!onlyThis) livePkSelected[name] = 1;
+        } else if (livePkSelected[name]) {
+            delete livePkSelected[name];
+        } else {
+            livePkSelected[name] = 1;
+        }
+        applyLivePkFilter();
+    }
+
+    function onLivePkPointer(e) {
+        const name = livePkNameFromEvent(e);
+        if (!name) return;
+        if (e.type === 'contextmenu') {
+            e.preventDefault();
+            e.stopPropagation();
+            chooseLivePk(name, true);
+            return;
+        }
+        if (e.type !== 'click' || e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        chooseLivePk(name, false);
+    }
+
+    function removeLiveSideAds() {
+        document.querySelectorAll(
+            '.home2026-right-float, #pc_ad_hf, #pc_ad_cc, .qqsdBanner, .floatLayer-container'
+        ).forEach(function(el) {
+            el.remove();
+        });
+        const nodes = document.body ? document.body.querySelectorAll('div, iframe, section, aside') : [];
+        let i;
+        for (i = 0; i < nodes.length; i++) {
+            const el = nodes[i];
+            if (!el || !el.parentNode || el.id === 'tm500-live-sort' || el.id === 'table_match') continue;
+            if (el.closest && el.closest('#table_match, #ft, .footer')) continue;
+            let pos = '';
+            try {
+                pos = window.getComputedStyle(el).position;
+            } catch (err) {
+                pos = '';
+            }
+            if (pos !== 'fixed' && pos !== 'absolute') continue;
+            const text = (el.innerText || el.getAttribute('title') || '').replace(/\s/g, '');
+            if (text.indexOf('您还未登录') !== -1 ||
+                text.indexOf('1388') !== -1 ||
+                text.indexOf('新人礼包') !== -1 ||
+                text.indexOf('下载APP') !== -1 && text.indexOf('客服') !== -1) {
+                el.remove();
+                continue;
+            }
+            if (el.tagName === 'IFRAME') {
+                const rect = el.getBoundingClientRect();
+                if (rect.width > 40 && rect.width < 480 && rect.height > 40 && rect.height < 720) {
+                    el.remove();
+                }
+            }
+        }
+    }
+
+    function startLiveBoardTools() {
+        if (!isLiveScorePage()) return;
+        if (document.documentElement.dataset.tm500LiveBoard) return;
+        document.documentElement.dataset.tm500LiveBoard = '1';
+        injectLiveBoardStyle();
+        const boot = function() {
+            ensureLiveSortButtons();
+            paintLiveSpfOdds();
+            refreshLivePkChips();
+            removeLiveSideAds();
+        };
+        boot();
+        window.addEventListener('load', boot);
+        window.addEventListener('scroll', placeLiveSortBar, true);
+        window.addEventListener('resize', placeLiveSortBar);
+        document.addEventListener('click', onLivePkPointer, true);
+        document.addEventListener('contextmenu', onLivePkPointer, true);
+        document.addEventListener('pointerdown', function(e) {
+            if (!livePkOpen) return;
+            const t = e.target;
+            if (t && t.closest && t.closest('#tm500-live-sort')) return;
+            setLivePkOpen(false);
+        }, true);
+        const sel = document.getElementById('sel_odds');
+        if (sel) sel.addEventListener('change', function() {
+            setTimeout(paintLiveSpfOdds, 0);
+        });
+        const table = document.getElementById('table_match');
+        if (table) {
+            const deb = debounce(function() {
+                paintLiveSpfOdds();
+                refreshLivePkChips();
+            }, 80);
+            new MutationObserver(deb).observe(table, { childList: true, subtree: true });
+        }
+        setInterval(function() {
+            ensureLiveSortButtons();
+            refreshLivePkChips();
+            placeLiveSortBar();
+            removeLiveSideAds();
+        }, 1500);
+    }
+
     function executeRemoval() {
         removeTableRows();
         removeBannerContainer();
@@ -6963,6 +7427,7 @@
     }
 
     startTencentHumanVerifyAutoCheck();
+    startLiveBoardTools();
     if (isShujuFenxiPage() && !isTencentHumanVerifyPage()) {
         hookJiaozhanTableRefresh();
         startJiaozhanQuickFiltersPolling();
