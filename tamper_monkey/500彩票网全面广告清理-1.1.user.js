@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         500彩票网全面广告清理
 // @namespace    http://tampermonkey.net/
-// @version      1.9.122
+// @version      1.9.136
 // @run-at       document-idle
 // @description  删除500彩票网分析页面中的特定广告图片行、轮播图和悬浮广告；数据分析(shuju)交战历史赛果条+盘路条、欧赔实时(相对初盘升降)、亚盘初盘/实时终盘、快捷筛选、主客相同两态(同联=home2仅本联赛；全联=home2全联赛；优先.zhu)、相同赛事再点恢复全部、复制盘口同切换、复制表格(当前可见行同格式)；联赛勾选后重填欧赔/备注/亚盘；点击勾选框旁文字等同点击勾选框；盘路堆叠段等高；近期战绩「同联赛」默认开启且保持10场+左侧赛果序列；主客场块置顶、近期战绩表/图下移；近期战绩/主客场表亚盘列开关(默认关，不影响交战史)；队名定宽省略悬停全称；目标队主场胜左边框/客场胜右边框；主客场「主场/客场」下拉改精致按钮组+6/10场单按钮切换（场次两侧同步）；任一点击六表同联赛同步；交战列表头语义定位兼容登录多列；隐藏原生平均欧指/亚盘/盘路/大小/盘口列；交战史主客队名加宽；战绩表队名超长省略、亚盘定宽三列对齐不溢出；包含本场补齐本场行列格；澳门无亚盘时用马会(cid=122)补初盘/实时；腾讯云人机校验页自动勾选「确认你是真人」；2026改版(shuju-v2)交战史留在卡片内横向滚动、目录固定在视口右下角、全部赛事按钮留在表格右侧、战绩卡沿用新版网格；去掉右侧1388新人礼包/下载APP/客服悬浮条；胜平负保持方块，只用源站三色（胜#FA5252/#FFECE8、平#49BB63/#E8FFEA、负#1D7DDF/#E8F7FF）；主客场联赛勾选独占一行，主场/客场/方块条/按钮同一行；同联主客/全联主客先取全量再按队名筛，表格只显示场次下拉所选条数（默认6条）；战绩胜率旁用灰色小字显示不败率，避免和红色胜率抢读；赛前杯赛排名标主/客；左侧联赛积分榜本场主客分行上色（名次旁标主/客，不挤换行）；国际足联排名变化红升绿降并加箭头
 // @author       YourName
@@ -6595,7 +6595,8 @@
         s.textContent =
             '.home2026-right-float,' +
             '.home2026-float-download,' +
-            '.home2026-float-panel{' +
+            '.home2026-float-panel,' +
+            '.external-promotion-container__fixed{' +
             'display:none!important;' +
             '}';
         (document.head || document.documentElement).appendChild(s);
@@ -6964,25 +6965,34 @@
     }
 
     /**
-     * 即时比分「胜负奖金」三格：首赔=主胜、平赔=平、末赔=客胜。
-     * 数据在 window.liveOddsList[fid].sp，页面写入 td.bf_op 的三个 span。
+     * 胜负奖金列：只给打出比分的那一格上色（页面用 .op4 标出）。
+     * 下拉里的胜负奖金、澳*、平均欧赔等都同样处理。
+     * 胜、负里赔率较低的是首赔（蓝），较高的是末赔（橙），平局是黄。
      */
     function paintLiveSpfOddsCell(td) {
         if (!td) return;
         const spans = td.querySelectorAll('span');
-        const roles = ['tm500-sp-home', 'tm500-sp-draw', 'tm500-sp-away'];
+        const roles = ['tm500-sp-low', 'tm500-sp-draw', 'tm500-sp-high'];
         let i;
         for (i = 0; i < spans.length; i++) {
-            spans[i].classList.remove('tm500-sp-home', 'tm500-sp-draw', 'tm500-sp-away');
+            spans[i].classList.remove(roles[0], roles[1], roles[2]);
         }
-        const sel = document.getElementById('sel_odds');
-        if (sel && sel.value && sel.value !== 'sp') return;
         if (spans.length < 3) return;
+        let hit = -1;
         for (i = 0; i < 3; i++) {
-            const text = (spans[i].textContent || '').replace(/\s/g, '');
-            if (!text || text === '-' || text === '—') continue;
-            spans[i].classList.add(roles[i]);
+            if (spans[i].classList.contains('op4')) hit = i;
         }
+        if (hit < 0) return;
+        if (hit === 1) {
+            spans[hit].classList.add(roles[1]);
+            return;
+        }
+        const home = parseFloat((spans[0].textContent || '').replace(/\s/g, ''));
+        const away = parseFloat((spans[2].textContent || '').replace(/\s/g, ''));
+        const mine = hit === 0 ? home : away;
+        const other = hit === 0 ? away : home;
+        if (!isFinite(mine) || mine <= 0) return;
+        spans[hit].classList.add(isFinite(other) && other > 0 && mine > other ? roles[2] : roles[0]);
     }
 
     function paintLiveSpfOdds() {
@@ -6993,12 +7003,19 @@
         for (i = 0; i < cells.length; i++) paintLiveSpfOddsCell(cells[i]);
     }
 
+    function liveOddsTypeKey() {
+        const sel = document.getElementById('sel_odds');
+        return (sel && sel.value) || 'sp';
+    }
+
     function liveSpSortValue(tr, index) {
         const fid = tr.getAttribute('fid');
         const list = window.liveOddsList;
-        if (fid && list && list[fid] && list[fid].sp) {
-            const n = parseFloat(list[fid].sp[index]);
-            if (isFinite(n) && n > 0) return n;
+        const pack = fid && list && list[fid];
+        const arr = pack && pack[liveOddsTypeKey()];
+        if (arr) {
+            const n = parseFloat(arr[index]);
+            return isFinite(n) && n > 0 ? n : Infinity;
         }
         const spans = tr.querySelectorAll('td.bf_op span');
         if (spans.length > index) {
@@ -7006,6 +7023,45 @@
             if (isFinite(n) && n > 0) return n;
         }
         return Infinity;
+    }
+
+    function liveSpPair(tr) {
+        const fid = tr.getAttribute('fid');
+        const list = window.liveOddsList;
+        const pack = fid && list && list[fid];
+        const arr = pack && pack[liveOddsTypeKey()];
+        let home = NaN;
+        let away = NaN;
+        if (arr) {
+            home = parseFloat(arr[0]);
+            away = parseFloat(arr[2]);
+        } else {
+            const spans = tr.querySelectorAll('td.bf_op span');
+            if (spans.length >= 3) {
+                home = parseFloat((spans[0].textContent || '').replace(/\s/g, ''));
+                away = parseFloat((spans[2].textContent || '').replace(/\s/g, ''));
+            }
+        }
+        return {
+            home: isFinite(home) && home > 0 ? home : NaN,
+            away: isFinite(away) && away > 0 ? away : NaN
+        };
+    }
+
+    function liveRowSpSidePass(tr) {
+        const btn = document.querySelector('#tm500-live-sort button[data-sort].tm500-on');
+        if (!btn) return true;
+        const index = parseInt(btn.getAttribute('data-sort'), 10);
+        const pair = liveSpPair(tr);
+        if (index === 0) return isFinite(pair.home) && isFinite(pair.away) && pair.home < pair.away;
+        if (index === 2) return isFinite(pair.away) && isFinite(pair.home) && pair.away < pair.home;
+        return true;
+    }
+
+    function resortLiveBoardIfNeeded() {
+        const btn = document.querySelector('#tm500-live-sort button[data-sort].tm500-on');
+        if (!btn) return;
+        sortLiveBoardBySp(parseInt(btn.getAttribute('data-sort'), 10) || 0);
     }
 
     function sortLiveBoardBySp(index) {
@@ -7026,20 +7082,39 @@
         for (i = 0; i < rows.length; i++) tbody.appendChild(rows[i]);
     }
 
+    function restoreLiveBoardOrder() {
+        const table = document.getElementById('table_match');
+        if (!table) return;
+        const tbody = table.tBodies && table.tBodies[0];
+        if (!tbody) return;
+        const rows = Array.prototype.slice.call(tbody.querySelectorAll('tr[fid]'));
+        rows.sort(function(a, b) {
+            const ao = parseInt(a.getAttribute('order') || '0', 10);
+            const bo = parseInt(b.getAttribute('order') || '0', 10);
+            return ao - bo;
+        });
+        let i;
+        for (i = 0; i < rows.length; i++) tbody.appendChild(rows[i]);
+    }
+
     function injectLiveBoardStyle() {
-        const id = 'tm500-live-board-style-2';
-        const old = document.getElementById('tm500-live-board-style');
-        if (old) old.remove();
+        const id = 'tm500-live-board-style-10';
+        const oldIds = ['tm500-live-board-style', 'tm500-live-board-style-2', 'tm500-live-board-style-3', 'tm500-live-board-style-4', 'tm500-live-board-style-5', 'tm500-live-board-style-6', 'tm500-live-board-style-7', 'tm500-live-board-style-8', 'tm500-live-board-style-9'];
+        let oi;
+        for (oi = 0; oi < oldIds.length; oi++) {
+            const old = document.getElementById(oldIds[oi]);
+            if (old) old.remove();
+        }
         if (document.getElementById(id)) return;
         const s = document.createElement('style');
         s.id = id;
         s.textContent =
-            '#table_match td.bf_op span.tm500-sp-home{background:#FFECE8!important;color:#FA5252!important;}' +
-            '#table_match td.bf_op span.tm500-sp-draw{background:#E8FFEA!important;color:#49BB63!important;}' +
-            '#table_match td.bf_op span.tm500-sp-away{background:#E8F7FF!important;color:#1D7DDF!important;}' +
-            '#table_match td.bf_op span.op4{box-shadow:inset 0 0 0 1px currentColor;}' +
+            '#table_match td.bf_op span.op4{background:transparent!important;color:inherit!important;box-shadow:none!important;}' +
+            '#table_match td.bf_op span.tm500-sp-low{background:#C9E6FF!important;color:#1D7DDF!important;box-shadow:none!important;}' +
+            '#table_match td.bf_op span.tm500-sp-draw{background:#FFF6D6!important;color:#E6A100!important;box-shadow:none!important;}' +
+            '#table_match td.bf_op span.tm500-sp-high{background:#FFD8C2!important;color:#D35400!important;box-shadow:none!important;}' +
             '#tm500-live-sort{' +
-            'position:fixed;z-index:10020;display:flex;flex-direction:row;gap:6px;align-items:flex-start;' +
+            'position:fixed;z-index:10020;display:flex;flex-direction:column;gap:6px;align-items:stretch;' +
             '}' +
             '#tm500-live-sort button{' +
             'padding:4px 8px;border:1px solid #C9D4E5;border-radius:4px;' +
@@ -7047,14 +7122,21 @@
             'box-shadow:0 1px 4px rgba(0,0,0,.12);white-space:nowrap;' +
             '}' +
             '#tm500-live-sort button.tm500-on{background:#E8F7FF;border-color:#1D7DDF;color:#1D7DDF;font-weight:700;}' +
-            '#tm500-live-pk-wrap{position:relative;}' +
-            '#tm500-live-pk{' +
-            'display:none;position:absolute;top:calc(100% + 6px);right:0;' +
+            '#tm500-live-pk-wrap,#tm500-live-lg-wrap{position:relative;}' +
+            '#tm500-live-pk,#tm500-live-lg{' +
+            'display:none;position:absolute;top:0;right:calc(100% + 6px);' +
             'min-width:228px;padding:8px;background:#fff;border:1px solid #D5DEEA;border-radius:8px;' +
             'box-shadow:0 8px 24px rgba(15,35,60,.18);' +
             '}' +
-            '#tm500-live-pk.tm500-open{display:block;}' +
-            '#tm500-live-pk .tm500-live-pk-title{font-size:12px;color:#667;line-height:16px;margin-bottom:4px;}' +
+            '#tm500-live-lg{min-width:260px;max-width:320px;}' +
+            '#tm500-live-lg .tm500-lg-group{margin-top:8px;}' +
+            '#tm500-live-lg button.tm500-lg-head{display:block;width:100%;text-align:left;border:none;background:transparent;box-shadow:none;padding:2px 4px;font-weight:700;border-radius:4px;}' +
+            '#tm500-live-lg button.tm500-lg-head.tm500-on{background:#E8F7FF;color:#1D7DDF;}' +
+            '#tm500-live-lg .tm500-lg-chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;}' +
+            '#tm500-live-lg .tm500-lg-chips button{width:auto;}' +
+            '#tm500-live-pk.tm500-open,#tm500-live-lg.tm500-open{display:block;}' +
+            '#tm500-live-pk .tm500-live-pk-title,#tm500-live-lg .tm500-live-pk-title{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:#667;line-height:16px;margin-bottom:4px;}' +
+            '#tm500-live-pk .tm500-live-pk-fmt{flex:none;padding:1px 6px;}' +
             '#tm500-live-pk .tm500-pk-row{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:4px;}' +
             '#tm500-live-pk .tm500-pk-row.tm500-pk-mid{grid-template-columns:1fr;}' +
             '#tm500-live-pk .tm500-pk-row button{width:100%;padding:3px 6px;font-size:12px;}' +
@@ -7071,8 +7153,8 @@
         const box = document.createElement('div');
         box.id = 'tm500-live-sort';
         const specs = [
-            { index: 0, text: '主场首赔（升序）' },
-            { index: 2, text: '客场首赔（升序）' }
+            { index: 0, text: '主场首赔' },
+            { index: 2, text: '客场首赔' }
         ];
         let i;
         for (i = 0; i < specs.length; i++) {
@@ -7081,14 +7163,24 @@
                 btn.type = 'button';
                 btn.setAttribute('data-sort', String(spec.index));
                 btn.textContent = spec.text;
+                btn.setAttribute('title', spec.index === 0
+                    ? '只显示主胜赔率，且主胜赔率低于客胜'
+                    : '只显示客胜赔率，且客胜赔率低于主胜');
                 btn.addEventListener('click', function(e) {
                     e.preventDefault();
                     e.stopPropagation();
-                    sortLiveBoardBySp(spec.index);
+                    const wasOn = btn.classList.contains('tm500-on');
                     const all = box.querySelectorAll('button[data-sort]');
                     let j;
                     for (j = 0; j < all.length; j++) all[j].classList.remove('tm500-on');
+                    if (wasOn) {
+                        restoreLiveBoardOrder();
+                        applyLivePkFilter();
+                        return;
+                    }
                     btn.classList.add('tm500-on');
+                    sortLiveBoardBySp(spec.index);
+                    applyLivePkFilter();
                 });
                 box.appendChild(btn);
             })(specs[i]);
@@ -7110,8 +7202,26 @@
         wrap.appendChild(pkBtn);
         wrap.appendChild(pk);
         box.appendChild(wrap);
+        const lgWrap = document.createElement('div');
+        lgWrap.id = 'tm500-live-lg-wrap';
+        const lgBtn = document.createElement('button');
+        lgBtn.type = 'button';
+        lgBtn.id = 'tm500-live-lg-btn';
+        lgBtn.textContent = '联赛快选';
+        lgBtn.setAttribute('title', '标题可选中整组。联赛左击多选，右击只留一项');
+        lgBtn.addEventListener('click', function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            setLiveLgOpen(!liveLgOpen);
+        });
+        const lg = document.createElement('div');
+        lg.id = 'tm500-live-lg';
+        lgWrap.appendChild(lgBtn);
+        lgWrap.appendChild(lg);
+        box.appendChild(lgWrap);
         document.body.appendChild(box);
         refreshLivePkChips();
+        refreshLiveLgChips();
         placeLiveSortBar();
     }
 
@@ -7119,15 +7229,16 @@
         const box = document.getElementById('tm500-live-sort');
         const table = document.getElementById('table_match');
         if (!box || !table) return;
-        const head = table.querySelector('thead') || table;
-        const rect = head.getBoundingClientRect();
+        const rect = table.getBoundingClientRect();
         const w = box.offsetWidth || 0;
-        const h = box.offsetHeight || 0;
-        let left = rect.right - w - 6;
-        if (left < 8) left = 8;
+        let left = rect.right + 8;
         if (left + w > window.innerWidth - 8) left = Math.max(8, window.innerWidth - w - 8);
-        let top = rect.top + Math.max(0, (rect.height - h) / 2);
-        if (rect.bottom < 36 || top < 8) top = 8;
+        const header = document.querySelector('.header2026');
+        const headerBottom = header ? header.getBoundingClientRect().bottom : 0;
+        const pinTop = Math.max(8, headerBottom + 8);
+        let top = rect.top;
+        if (top < pinTop) top = pinTop;
+        box.style.position = 'fixed';
         box.style.left = Math.round(left) + 'px';
         box.style.top = Math.round(top) + 'px';
         box.style.right = 'auto';
@@ -7143,11 +7254,318 @@
         if (btn) btn.classList.toggle('tm500-on', livePkOpen || Object.keys(livePkSelected).length > 0);
     }
 
+    let liveLgOpen = false;
+    const liveLgSelected = {};
+    let liveLgNamesKey = '';
+    const liveLgGroupLabels = ['五大联赛', '非五大 · 联赛', '非五大 · 杯赛'];
+    const liveBig5Order = ['英超', '西甲', '意甲', '德甲', '法甲'];
+    const liveCupNames = {
+        '欧冠': 1, '欧罗巴': 1, '欧联': 1, '欧协联': 1, '欧协': 1, '欧会杯': 1,
+        '世界杯': 1, '欧洲冠军联赛': 1, '欧罗巴联赛': 1, '欧洲协会联赛': 1, '欧国联': 1
+    };
+
+    function liveLeagueName(tr) {
+        const gy = String((tr && tr.getAttribute('gy')) || '');
+        const part = gy.split(',')[0].replace(/\s/g, '');
+        if (part) return part;
+        const a = tr && tr.querySelector('td.ssbox_01 a, td.revamp-league a');
+        return String((a && a.textContent) || '').replace(/\s/g, '');
+    }
+
+    function liveLeagueIsBig5Menu(name) {
+        if (!name) return false;
+        if (liveBig5Order.indexOf(name) >= 0) return true;
+        return name === '英格兰超级联赛' || name === '西班牙甲级联赛' ||
+            name === '意大利甲级联赛' || name === '德国甲级联赛' || name === '法国甲级联赛';
+    }
+
+    function liveLeagueIsCup(name) {
+        if (!name || liveLeagueIsBig5Menu(name)) return false;
+        if (liveCupNames[name]) return true;
+        return name.indexOf('杯') >= 0 || name.indexOf('欧国联') >= 0;
+    }
+
+    function liveLgCatalog() {
+        const rows = document.querySelectorAll('#table_match tr[fid]');
+        const seen = {};
+        const order = [];
+        let i;
+        for (i = 0; i < rows.length; i++) {
+            const name = liveLeagueName(rows[i]);
+            if (!name || seen[name]) continue;
+            seen[name] = 1;
+            order.push(name);
+        }
+        const big5 = [];
+        const leagues = [];
+        const cups = [];
+        for (i = 0; i < liveBig5Order.length; i++) {
+            if (seen[liveBig5Order[i]]) big5.push(liveBig5Order[i]);
+        }
+        for (i = 0; i < order.length; i++) {
+            const name = order[i];
+            if (liveLeagueIsBig5Menu(name)) {
+                if (big5.indexOf(name) < 0) big5.push(name);
+            } else if (liveLeagueIsCup(name)) {
+                cups.push(name);
+            } else {
+                leagues.push(name);
+            }
+        }
+        return { big5: big5, leagues: leagues, cups: cups, key: big5.concat(leagues, cups).join('\n') };
+    }
+
+    function liveLgMembers(label) {
+        const cat = liveLgCatalog();
+        if (label === '五大联赛') return cat.big5;
+        if (label === '非五大 · 联赛') return cat.leagues;
+        if (label === '非五大 · 杯赛') return cat.cups;
+        return [];
+    }
+
+    function liveLgIsGroup(value) {
+        return liveLgGroupLabels.indexOf(value) >= 0;
+    }
+
+    function liveLgExpand(list) {
+        const out = [];
+        const seen = {};
+        let i;
+        let j;
+        for (i = 0; i < list.length; i++) {
+            const value = list[i];
+            const items = liveLgIsGroup(value) ? liveLgMembers(value) : [value];
+            for (j = 0; j < items.length; j++) {
+                if (!items[j] || seen[items[j]]) continue;
+                seen[items[j]] = 1;
+                out.push(items[j]);
+            }
+        }
+        return out;
+    }
+
+    function liveLgCollapse(list) {
+        let next = list.slice();
+        let g;
+        let i;
+        for (g = 0; g < liveLgGroupLabels.length; g++) {
+            const members = liveLgMembers(liveLgGroupLabels[g]);
+            if (!members.length) continue;
+            let all = true;
+            for (i = 0; i < members.length; i++) {
+                if (next.indexOf(members[i]) < 0) {
+                    all = false;
+                    break;
+                }
+            }
+            if (!all) continue;
+            next = next.filter(function(value) {
+                return members.indexOf(value) < 0;
+            });
+            next.push(liveLgGroupLabels[g]);
+        }
+        return next;
+    }
+
+    function liveLgSet(list) {
+        const keys = Object.keys(liveLgSelected);
+        let i;
+        for (i = 0; i < keys.length; i++) delete liveLgSelected[keys[i]];
+        for (i = 0; i < list.length; i++) {
+            if (list[i]) liveLgSelected[list[i]] = 1;
+        }
+    }
+
+    function liveLgGroupIsOn(label) {
+        const keys = Object.keys(liveLgSelected);
+        if (keys.indexOf(label) >= 0) return true;
+        const members = liveLgMembers(label);
+        if (!members.length) return false;
+        const expanded = liveLgExpand(keys);
+        let i;
+        for (i = 0; i < members.length; i++) {
+            if (expanded.indexOf(members[i]) < 0) return false;
+        }
+        return true;
+    }
+
+    function liveLgChipIsOn(name) {
+        return liveLgExpand(Object.keys(liveLgSelected)).indexOf(name) >= 0;
+    }
+
+    function setLiveLgOpen(on) {
+        liveLgOpen = !!on;
+        const panel = document.getElementById('tm500-live-lg');
+        if (panel) panel.classList.toggle('tm500-open', liveLgOpen);
+        refreshLiveLgButton();
+    }
+
+    function refreshLiveLgButton() {
+        const btn = document.getElementById('tm500-live-lg-btn');
+        const n = Object.keys(liveLgSelected).length;
+        if (btn) {
+            btn.textContent = n ? ('联赛快选(' + n + ')') : '联赛快选';
+            btn.classList.toggle('tm500-on', liveLgOpen || n > 0);
+        }
+        const heads = document.querySelectorAll('#tm500-live-lg button[data-lg-group]');
+        const chips = document.querySelectorAll('#tm500-live-lg button[data-lg]');
+        let i;
+        for (i = 0; i < heads.length; i++) {
+            heads[i].classList.toggle('tm500-on', liveLgGroupIsOn(heads[i].getAttribute('data-lg-group')));
+        }
+        for (i = 0; i < chips.length; i++) {
+            chips[i].classList.toggle('tm500-on', liveLgChipIsOn(chips[i].getAttribute('data-lg')));
+        }
+    }
+
+    function liveRowLeaguePass(tr) {
+        const keys = Object.keys(liveLgSelected);
+        if (!keys.length) return true;
+        const name = liveLeagueName(tr);
+        if (!name) return false;
+        return liveLgExpand(keys).indexOf(name) >= 0;
+    }
+
+    function chooseLiveLg(name, exclusive) {
+        if (!name) return;
+        let next = liveLgExpand(Object.keys(liveLgSelected));
+        if (exclusive) {
+            const onlyThis = next.length === 1 && next[0] === name;
+            next = onlyThis ? [] : [name];
+        } else if (next.indexOf(name) >= 0) {
+            next = next.filter(function(value) { return value !== name; });
+        } else {
+            next.push(name);
+        }
+        liveLgSet(liveLgCollapse(next));
+        applyLivePkFilter();
+    }
+
+    function chooseLiveLgGroup(label, exclusive) {
+        if (!label) return;
+        const members = liveLgMembers(label);
+        let next = liveLgExpand(Object.keys(liveLgSelected));
+        if (exclusive) {
+            next = liveLgGroupIsOn(label) ? next.filter(function(value) {
+                return members.indexOf(value) < 0;
+            }) : members.slice();
+        } else if (liveLgGroupIsOn(label)) {
+            next = next.filter(function(value) { return members.indexOf(value) < 0; });
+        } else {
+            let i;
+            for (i = 0; i < members.length; i++) {
+                if (next.indexOf(members[i]) < 0) next.push(members[i]);
+            }
+        }
+        liveLgSet(liveLgCollapse(next));
+        applyLivePkFilter();
+    }
+
+    function appendLiveLgGroup(box, label, names) {
+        if (!names.length) return;
+        const group = document.createElement('div');
+        group.className = 'tm500-lg-group';
+        const head = document.createElement('button');
+        head.type = 'button';
+        head.className = 'tm500-lg-head';
+        head.setAttribute('data-lg-group', label);
+        head.textContent = label;
+        head.setAttribute('title', '左击选中或取消整组，右击已选则取消');
+        group.appendChild(head);
+        const chips = document.createElement('div');
+        chips.className = 'tm500-lg-chips';
+        let i;
+        for (i = 0; i < names.length; i++) {
+            const chip = document.createElement('button');
+            chip.type = 'button';
+            chip.setAttribute('data-lg', names[i]);
+            chip.textContent = names[i];
+            chip.setAttribute('title', '左击多选，右击只留此项');
+            chips.appendChild(chip);
+        }
+        group.appendChild(chips);
+        box.appendChild(group);
+    }
+
+    function refreshLiveLgChips() {
+        const box = document.getElementById('tm500-live-lg');
+        if (!box) return;
+        const cat = liveLgCatalog();
+        if (cat.key !== liveLgNamesKey) {
+            liveLgNamesKey = cat.key;
+            const opened = box.classList.contains('tm500-open');
+            box.textContent = '';
+            const title = document.createElement('div');
+            title.className = 'tm500-live-pk-title';
+            title.textContent = '多选，右击只留一项';
+            box.appendChild(title);
+            if (cat.big5.length) {
+                appendLiveLgGroup(box, '五大联赛', cat.big5);
+                appendLiveLgGroup(box, '非五大 · 联赛', cat.leagues);
+                appendLiveLgGroup(box, '非五大 · 杯赛', cat.cups);
+            } else {
+                const flat = document.createElement('div');
+                flat.className = 'tm500-lg-chips';
+                const names = cat.leagues.concat(cat.cups);
+                let i;
+                for (i = 0; i < names.length; i++) {
+                    const chip = document.createElement('button');
+                    chip.type = 'button';
+                    chip.setAttribute('data-lg', names[i]);
+                    chip.textContent = names[i];
+                    chip.setAttribute('title', '左击多选，右击只留此项');
+                    flat.appendChild(chip);
+                }
+                box.appendChild(flat);
+            }
+            if (opened) box.classList.add('tm500-open');
+        }
+        refreshLiveLgButton();
+    }
+
     const livePkSelected = {};
     let livePkNamesKey = '';
+    let livePkNumeric = false;
+
+    function livePkNumberText(name) {
+        const lines = {
+            '平手': '0',
+            '平手/半球': '-0/0.5',
+            '半球': '-0.5',
+            '半球/一球': '-0.5/1',
+            '一球': '-1',
+            '一球/球半': '-1/1.5',
+            '球半': '-1.5',
+            '球半/两球': '-1.5/2',
+            '两球': '-2',
+            '两球/两球半': '-2/2.5',
+            '两球半': '-2.5',
+            '两球半/三球': '-2.5/3',
+            '受平手/半球': '+0/0.5',
+            '受半球': '+0.5',
+            '受半球/一球': '+0.5/1',
+            '受一球': '+1',
+            '受一球/球半': '+1/1.5',
+            '受球半': '+1.5',
+            '受球半/两球': '+1.5/2',
+            '受两球': '+2',
+            '受两球/两球半': '+2/2.5',
+            '受两球半': '+2.5',
+            '受两球半/三球': '+2.5/3'
+        };
+        return lines[name] || name;
+    }
+
+    function livePkDisplayName(name) {
+        if (!name) return '';
+        return livePkNumeric ? livePkNumberText(name) : name;
+    }
 
     function livePkLabel(el) {
-        return String((el && (el.getAttribute('data-ao') || el.textContent)) || '').replace(/\s+/g, '');
+        if (!el) return '';
+        const shown = String(el.textContent || '').replace(/\s+/g, '');
+        if (shown) return shown;
+        return String(el.getAttribute('data-pb') || el.getAttribute('data-ao') || '').replace(/\s+/g, '');
     }
 
     function livePkRank(name) {
@@ -7198,8 +7616,10 @@
                 a.classList.toggle('tm500-pk-on', on);
                 a.setAttribute('title', '左击多选，右击单选');
             }
-            tr.style.display = (!active || on) ? '' : 'none';
+            const pkPass = !active || on;
+            tr.style.display = (pkPass && liveRowLeaguePass(tr) && liveRowSpSidePass(tr)) ? '' : 'none';
         }
+        refreshLiveLgButton();
         const chips = document.querySelectorAll('#tm500-live-pk button[data-pk]');
         for (i = 0; i < chips.length; i++) {
             const name = chips[i].getAttribute('data-pk');
@@ -7216,17 +7636,17 @@
     function livePkRows(present) {
         const ladder = [
             { mid: '平手' },
-            { left: '受平手/半球', right: '平手/半球' },
-            { left: '受半球', right: '半球' },
-            { left: '受半球/一球', right: '半球/一球' },
-            { left: '受一球', right: '一球' },
-            { left: '受一球/球半', right: '一球/球半' },
-            { left: '受球半', right: '球半' },
-            { left: '受球半/两球', right: '球半/两球' },
-            { left: '受两球', right: '两球' },
-            { left: '受两球/两球半', right: '两球/两球半' },
-            { left: '受两球半', right: '两球半' },
-            { left: '受两球半/三球', right: '两球半/三球' }
+            { left: '平手/半球', right: '受平手/半球' },
+            { left: '半球', right: '受半球' },
+            { left: '半球/一球', right: '受半球/一球' },
+            { left: '一球', right: '受一球' },
+            { left: '一球/球半', right: '受一球/球半' },
+            { left: '球半', right: '受球半' },
+            { left: '球半/两球', right: '受球半/两球' },
+            { left: '两球', right: '受两球' },
+            { left: '两球/两球半', right: '受两球/两球半' },
+            { left: '两球半', right: '受两球半' },
+            { left: '两球半/三球', right: '受两球半/三球' }
         ];
         const used = {};
         const rows = [];
@@ -7250,7 +7670,7 @@
     function appendLivePkButton(parent, name, enabled) {
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.textContent = name || '';
+        btn.textContent = livePkDisplayName(name);
         if (enabled && name) btn.setAttribute('data-pk', name);
         else btn.className = 'tm500-pk-empty';
         parent.appendChild(btn);
@@ -7268,14 +7688,30 @@
         for (i = 0; i < names.length; i++) {
             if (!built.used[names[i]]) extra.push(names[i]);
         }
-        const key = names.join('\n');
+        const key = (livePkNumeric ? 'n:' : 'c:') + names.join('\n');
         if (key !== livePkNamesKey) {
             livePkNamesKey = key;
             const opened = box.classList.contains('tm500-open');
             box.textContent = '';
             const title = document.createElement('div');
             title.className = 'tm500-live-pk-title';
-            title.textContent = '左击多选，右击单选。受让在左，让球在右';
+            const titleText = document.createElement('span');
+            titleText.textContent = '让球在左，受让在右';
+            const fmt = document.createElement('button');
+            fmt.type = 'button';
+            fmt.className = 'tm500-live-pk-fmt';
+            fmt.textContent = livePkNumeric ? '中文' : '数字';
+            fmt.setAttribute('title', '切换盘口写法。平半对应 -0/0.5');
+            fmt.addEventListener('click', function(e) {
+                e.preventDefault();
+                e.stopPropagation();
+                livePkNumeric = !livePkNumeric;
+                livePkNamesKey = '';
+                refreshLivePkChips();
+        refreshLiveLgChips();
+            });
+            title.appendChild(titleText);
+            title.appendChild(fmt);
             box.appendChild(title);
             for (i = 0; i < built.rows.length; i++) {
                 const row = built.rows[i];
@@ -7326,6 +7762,37 @@
     }
 
     function onLivePkPointer(e) {
+        const t = e.target;
+        const lgGroup = t && t.closest ? t.closest('#tm500-live-lg button[data-lg-group]') : null;
+        if (lgGroup) {
+            const groupName = lgGroup.getAttribute('data-lg-group') || '';
+            if (e.type === 'contextmenu') {
+                e.preventDefault();
+                e.stopPropagation();
+                chooseLiveLgGroup(groupName, true);
+                return;
+            }
+            if (e.type !== 'click' || e.button !== 0) return;
+            e.preventDefault();
+            e.stopPropagation();
+            chooseLiveLgGroup(groupName, false);
+            return;
+        }
+        const lgChip = t && t.closest ? t.closest('#tm500-live-lg button[data-lg]') : null;
+        if (lgChip) {
+            const lgName = lgChip.getAttribute('data-lg') || '';
+            if (e.type === 'contextmenu') {
+                e.preventDefault();
+                e.stopPropagation();
+                chooseLiveLg(lgName, true);
+                return;
+            }
+            if (e.type !== 'click' || e.button !== 0) return;
+            e.preventDefault();
+            e.stopPropagation();
+            chooseLiveLg(lgName, false);
+            return;
+        }
         const name = livePkNameFromEvent(e);
         if (!name) return;
         if (e.type === 'contextmenu') {
@@ -7342,7 +7809,8 @@
 
     function removeLiveSideAds() {
         document.querySelectorAll(
-            '.home2026-right-float, #pc_ad_hf, #pc_ad_cc, .qqsdBanner, .floatLayer-container'
+            '.home2026-right-float, #pc_ad_hf, #pc_ad_cc, .qqsdBanner, .floatLayer-container,' +
+            '.external-promotion-container__fixed'
         ).forEach(function(el) {
             el.remove();
         });
@@ -7376,6 +7844,43 @@
         }
     }
 
+    function stepLiveExpect(dir) {
+        const control = document.querySelector('.revamp-date-control');
+        if (control) {
+            const link = control.querySelector(dir < 0 ? 'a.revamp-date-previous' : 'a.revamp-date-next');
+            if (link) link.click();
+            return;
+        }
+        const sel = document.getElementById('sel_expect');
+        if (!sel || sel.disabled) return;
+        const current = sel.value;
+        let pick = '';
+        let i;
+        for (i = 0; i < sel.options.length; i++) {
+            const value = sel.options[i].value;
+            if (!value || value === current || sel.options[i].disabled) continue;
+            if (dir < 0) {
+                if (value < current && (!pick || value > pick)) pick = value;
+            } else if (value > current && (!pick || value < pick)) {
+                pick = value;
+            }
+        }
+        if (!pick) return;
+        sel.value = pick;
+        if (window.jQuery) window.jQuery(sel).trigger('change');
+        else sel.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    function onLiveDateKey(e) {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+        const t = e.target;
+        if (t && t.closest && t.closest('input, textarea, select, [contenteditable="true"]')) return;
+        if (document.querySelector('.revamp-select-menu:not([hidden]), .revamp-date-panel:not([hidden])')) return;
+        e.preventDefault();
+        stepLiveExpect(e.key === 'ArrowLeft' ? -1 : 1);
+    }
+
     function startLiveBoardTools() {
         if (!isLiveScorePage()) return;
         if (document.documentElement.dataset.tm500LiveBoard) return;
@@ -7385,35 +7890,44 @@
             ensureLiveSortButtons();
             paintLiveSpfOdds();
             refreshLivePkChips();
+        refreshLiveLgChips();
             removeLiveSideAds();
         };
         boot();
         window.addEventListener('load', boot);
         window.addEventListener('scroll', placeLiveSortBar, true);
         window.addEventListener('resize', placeLiveSortBar);
+        document.addEventListener('keydown', onLiveDateKey, true);
         document.addEventListener('click', onLivePkPointer, true);
         document.addEventListener('contextmenu', onLivePkPointer, true);
         document.addEventListener('pointerdown', function(e) {
-            if (!livePkOpen) return;
+            if (!livePkOpen && !liveLgOpen) return;
             const t = e.target;
             if (t && t.closest && t.closest('#tm500-live-sort')) return;
-            setLivePkOpen(false);
+            if (livePkOpen) setLivePkOpen(false);
+            if (liveLgOpen) setLiveLgOpen(false);
         }, true);
         const sel = document.getElementById('sel_odds');
         if (sel) sel.addEventListener('change', function() {
-            setTimeout(paintLiveSpfOdds, 0);
+            setTimeout(function() {
+                paintLiveSpfOdds();
+                resortLiveBoardIfNeeded();
+                applyLivePkFilter();
+            }, 0);
         });
         const table = document.getElementById('table_match');
         if (table) {
             const deb = debounce(function() {
                 paintLiveSpfOdds();
                 refreshLivePkChips();
+        refreshLiveLgChips();
             }, 80);
             new MutationObserver(deb).observe(table, { childList: true, subtree: true });
         }
         setInterval(function() {
             ensureLiveSortButtons();
             refreshLivePkChips();
+        refreshLiveLgChips();
             placeLiveSortBar();
             removeLiveSideAds();
         }, 1500);
