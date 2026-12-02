@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Titan007 阵容身价统计
 // @namespace    https://titan007.com/
-// @version      1.8.117
+// @version      1.8.118
 // @description  在 detail 阵容页解析并展示两队总身价、首发身价、上场身价（首发+换入替补）、首发平均年龄，并显示主客身价倍数与各线（门将/后卫/中场/前锋）身价；首发/替补标注身价·年龄·身高，点击循环；国家队比赛可再切到俱乐部名；悬停球员卡片在生日右侧显示年龄；「预计阵容」或「首发阵容」旁小图标点击切换显示球员国籍（取自悬停提示），右侧足球图标点击后在有进球球员上方显示进球图标和进球数，主队、客队各自进球前3名沿用现有进球数，按该侧当前首发图上的进球分浅金、浅蓝、浅绿三档并加细头像圈，第1名金色、第2名蓝色、第3名浅绿，并列同色；替补和伤停按全队进球前三档标出；替补和伤停标在姓名后面，两队总进球显示在首发图左上角和右上角，其下浅色小字显示图上阵容总进球，原始首发标「首」，换人开关切到替补上场后标「上」；换人开关默认把已换上的替补放到首发位置，可切回网页原始首发并记住；收起为小方块，Esc 打开/折叠；进球换人图标移到头像旁；点击主教练在新页面打开。右侧快捷栏在「球员身价」上方增加「主教练」（F2，先客后主）。嵌入窗口从主教练标题行开始。首发/上场身价在中场线最上方；主队、客队各线身价细堆叠条分别在首发图左下角、右下角。替补换入箭头右侧用浅色标出被换下球员的号码和名字。对比首发图中间显示两队首发/上场身价、均龄、主教练和比分；拼成相对本场标出是否换帅、是否变阵。对比图上的进球按钮与本页相同：点击显示全部赛事进球，右击只显示相同联赛，前3名同样用浅金、浅蓝、浅绿色圈标出。
 // @match        https://live.titan007.com/detail/*
 // @match        http://live.titan007.com/detail/*
@@ -19,7 +19,7 @@
 
   const PANEL_ID = 'tm-lineup-value-panel';
   const STYLE_ID = 'tm-lineup-value-style';
-  const SCRIPT_VERSION = '1.8.117';
+  const SCRIPT_VERSION = '1.8.118';
   const METRIC_STORAGE_KEY = 'tm-lv-starter-metric-mode';
   const VALUE_AGE_STORAGE_KEY = 'tm-lv-starter-value-with-age';
   const NAT_STORAGE_KEY = 'tm-lv-show-nat';
@@ -6314,9 +6314,9 @@
       '#matchBox2 .backupPlay .tm-lv-goal.tm-lv-goal-r1,' +
       '#matchBox2 .backupPlay2 .tm-lv-goal.tm-lv-goal-r1,' +
       '#matchBox2 .hurtPlay .tm-lv-goal.tm-lv-goal-r1 {' +
-      'background: #fff7d6;' +
-      'color: #a16207;' +
-      'box-shadow: 0 0 0 1px #f5d06a;' +
+      'background: #fde68a;' +
+      'color: #92400e;' +
+      'box-shadow: 0 0 0 1px #f5c542;' +
       '}' +
       '#matchBox2 .plays .playBox .play span > .tm-lv-goal.tm-lv-goal-r2,' +
       '#matchBox2 .backupPlay .tm-lv-goal.tm-lv-goal-r2,' +
@@ -6335,7 +6335,7 @@
       'box-shadow: 0 0 0 1px #4ade80;' +
       '}' +
       '#matchBox2 .play.tm-lv-top1 .headpic {' +
-      'box-shadow: 0 0 0 2px #f5c542;' +
+      'box-shadow: 0 0 0 3px #eab308;' +
       '}' +
       '#matchBox2 .play.tm-lv-top2 .headpic {' +
       'box-shadow: 0 0 0 3px #0ea5e9;' +
@@ -6886,10 +6886,10 @@
       'transform: translate(-50%, -70%);' +
       '}' +
       '.tm-lv-cmp-bc > .tm-lv-cmp-gmark { margin-right: 2px; }' +
-      '.tm-lv-cmp-gmark.tm-lv-goal-r1 { background: #fff7d6; color: #a16207; box-shadow: 0 0 0 1px #f5d06a; }' +
+      '.tm-lv-cmp-gmark.tm-lv-goal-r1 { background: #fde68a; color: #92400e; box-shadow: 0 0 0 1px #f5c542; }' +
       '.tm-lv-cmp-gmark.tm-lv-goal-r2 { background: #bae6fd; color: #075985; box-shadow: 0 0 0 1px #38bdf8; }' +
       '.tm-lv-cmp-gmark.tm-lv-goal-r3 { background: #bbf7d0; color: #166534; box-shadow: 0 0 0 1px #4ade80; }' +
-      '.tm-lv-cmp-pl.tm-lv-top1 .tm-lv-cmp-av { outline: 2px solid #f5c542; outline-offset: 1px; }' +
+      '.tm-lv-cmp-pl.tm-lv-top1 .tm-lv-cmp-av { outline: 3px solid #eab308; outline-offset: 1px; }' +
       '.tm-lv-cmp-pl.tm-lv-top2 .tm-lv-cmp-av { outline: 3px solid #0ea5e9; outline-offset: 1px; }' +
       '.tm-lv-cmp-pl.tm-lv-top3 .tm-lv-cmp-av { outline: 3px solid #4ade80; outline-offset: 1px; }' +
       '.tm-lv-synth-flag {' +
