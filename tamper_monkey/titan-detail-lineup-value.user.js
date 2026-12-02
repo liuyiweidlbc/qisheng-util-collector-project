@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Titan007 阵容身价统计
 // @namespace    https://titan007.com/
-// @version      1.8.109
-// @description  在 detail 阵容页解析并展示两队总身价、首发身价、上场身价（首发+换入替补）、首发平均年龄，并显示主客身价倍数与各线（门将/后卫/中场/前锋）身价；首发/替补标注身价·年龄·身高，点击循环；国家队比赛可再切到俱乐部名；悬停球员卡片在生日右侧显示年龄；「预计阵容」或「首发阵容」旁小图标点击切换显示球员国籍（取自悬停提示），右侧足球图标点击后在有进球球员上方显示进球图标和进球数，替补和伤停标在姓名后面，两队总进球显示在首发图左上角和右上角，其下浅色小字显示图上阵容总进球，原始首发标「首」，换人开关切到替补上场后标「上」；换人开关默认把已换上的替补放到首发位置，可切回网页原始首发并记住；收起为小方块，Esc 打开/折叠；进球换人图标移到头像旁；点击主教练在新页面打开。右侧快捷栏在「球员身价」上方增加「主教练」（F2，先客后主）。嵌入窗口从主教练标题行开始。首发/上场身价在中场线最上方；主队、客队各线身价细堆叠条分别在首发图左下角、右下角。替补换入箭头右侧用浅色标出被换下球员的号码和名字。对比首发图中间显示两队首发/上场身价、均龄、主教练和比分；拼成相对本场标出是否换帅、是否变阵。对比图上的进球按钮与本页相同：点击显示全部赛事进球，右击只显示相同联赛。
+// @version      1.8.117
+// @description  在 detail 阵容页解析并展示两队总身价、首发身价、上场身价（首发+换入替补）、首发平均年龄，并显示主客身价倍数与各线（门将/后卫/中场/前锋）身价；首发/替补标注身价·年龄·身高，点击循环；国家队比赛可再切到俱乐部名；悬停球员卡片在生日右侧显示年龄；「预计阵容」或「首发阵容」旁小图标点击切换显示球员国籍（取自悬停提示），右侧足球图标点击后在有进球球员上方显示进球图标和进球数，主队、客队各自进球前3名沿用现有进球数，按该侧当前首发图上的进球分浅金、浅蓝、浅绿三档并加细头像圈，第1名金色、第2名蓝色、第3名浅绿，并列同色；替补和伤停按全队进球前三档标出；替补和伤停标在姓名后面，两队总进球显示在首发图左上角和右上角，其下浅色小字显示图上阵容总进球，原始首发标「首」，换人开关切到替补上场后标「上」；换人开关默认把已换上的替补放到首发位置，可切回网页原始首发并记住；收起为小方块，Esc 打开/折叠；进球换人图标移到头像旁；点击主教练在新页面打开。右侧快捷栏在「球员身价」上方增加「主教练」（F2，先客后主）。嵌入窗口从主教练标题行开始。首发/上场身价在中场线最上方；主队、客队各线身价细堆叠条分别在首发图左下角、右下角。替补换入箭头右侧用浅色标出被换下球员的号码和名字。对比首发图中间显示两队首发/上场身价、均龄、主教练和比分；拼成相对本场标出是否换帅、是否变阵。对比图上的进球按钮与本页相同：点击显示全部赛事进球，右击只显示相同联赛，前3名同样用浅金、浅蓝、浅绿色圈标出。
 // @match        https://live.titan007.com/detail/*
 // @match        http://live.titan007.com/detail/*
 // @run-at       document-end
@@ -19,7 +19,7 @@
 
   const PANEL_ID = 'tm-lineup-value-panel';
   const STYLE_ID = 'tm-lineup-value-style';
-  const SCRIPT_VERSION = '1.8.109';
+  const SCRIPT_VERSION = '1.8.117';
   const METRIC_STORAGE_KEY = 'tm-lv-starter-metric-mode';
   const VALUE_AGE_STORAGE_KEY = 'tm-lv-starter-value-with-age';
   const NAT_STORAGE_KEY = 'tm-lv-show-nat';
@@ -67,6 +67,7 @@
   let pitchSuppress = 0;
   let goalLoading = false;
   let goalPack = null;
+  let goalRankScope = null;
   let goalReq = 0;
   let nationalMatch = null;
   let nationalPromise = null;
@@ -482,8 +483,10 @@
 
   function readGoalTable(table) {
     const byId = {};
+    const players = [];
     let total = 0;
-    if (!table) return { byId: byId, total: 0 };
+    const empty = { byId: byId, total: 0, players: players };
+    if (!table) return empty;
     const rows = table.querySelectorAll('tr');
     let header = null;
     for (let r = 0; r < rows.length; r++) {
@@ -493,7 +496,7 @@
         break;
       }
     }
-    if (!header) return { byId: byId, total: 0 };
+    if (!header) return empty;
     const heads = header.cells || header.children;
     let goalIdx = -1;
     let nameIdx = -1;
@@ -502,7 +505,7 @@
       if (nameIdx < 0 && text.indexOf('球员') !== -1) nameIdx = i;
       if (goalIdx < 0 && text.indexOf('总进球') !== -1) goalIdx = i;
     }
-    if (goalIdx < 0 || nameIdx < 0) return { byId: byId, total: 0 };
+    if (goalIdx < 0 || nameIdx < 0) return empty;
     const headerIndex = Array.prototype.indexOf.call(rows, header);
     for (let r = headerIndex + 1; r < rows.length; r++) {
       const cells = rows[r].cells || rows[r].children;
@@ -512,10 +515,31 @@
       const idm = href.match(/playerid=(\d+)/i) || href.match(/\/player\/\d+\/(\d+)\.html/i);
       const goals = parseInt(String(cells[goalIdx].textContent || '').replace(/\s+/g, ''), 10);
       if (!idm || !isFinite(goals) || goals <= 0) continue;
+      let name = link ? String(link.textContent || '') : '';
+      if (!name) name = String(cells[nameIdx].textContent || '');
+      name = name.replace(/\s+/g, ' ').trim();
       byId[idm[1]] = goals;
+      players.push({ id: idm[1], name: name, goals: goals });
       total += goals;
     }
-    return { byId: byId, total: total };
+    return { byId: byId, total: total, players: players };
+  }
+
+  function mergeGoalPlayers(into, part) {
+    const index = {};
+    into.forEach(function (p, i) {
+      index[p.id] = i;
+    });
+    (part.players || []).forEach(function (p) {
+      const at = index[p.id];
+      if (at == null) {
+        index[p.id] = into.length;
+        into.push({ id: p.id, name: p.name || '', goals: p.goals });
+        return;
+      }
+      into[at].goals += p.goals;
+      if (!into[at].name && p.name) into[at].name = p.name;
+    });
   }
 
   function addGoalMap(target, part) {
@@ -537,10 +561,12 @@
   function parseGoalTable(html) {
     const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
     const byId = {};
+    const players = [];
     let total = 0;
     doc.querySelectorAll('table[id^="tb_"]').forEach(function (table) {
       const part = readGoalTable(table);
       addGoalMap(byId, part);
+      mergeGoalPlayers(players, part);
       total += part.total;
     });
     const league = sameLeagueTable(doc);
@@ -548,8 +574,10 @@
     return {
       byId: byId,
       total: total,
+      players: players,
       leagueById: leagueParsed.byId,
       leagueTotal: leagueParsed.total,
+      leaguePlayers: leagueParsed.players,
       leagueName: league.name || '',
     };
   }
@@ -585,7 +613,8 @@
     const leagueName = matchLeagueName();
     return resolveGoalSeason(ids.home).then(function (season) {
       const key = goalCacheKey(ids, season, sclassId, leagueName);
-      if (goalPack && goalPack.key === key && goalPack.leagueById) return goalPack;
+      if (goalPack && goalPack.key === key && goalPack.leagueById && goalPack.homePlayers && goalPack.awayPlayers)
+        return goalPack;
       return Promise.all([
         loadSideGoals(ids.home, season),
         loadSideGoals(ids.away, season),
@@ -607,6 +636,10 @@
           awayLeague: pair[1].leagueTotal,
           byId: byId,
           leagueById: leagueById,
+          homePlayers: pair[0].players || [],
+          awayPlayers: pair[1].players || [],
+          homeLeaguePlayers: pair[0].leaguePlayers || [],
+          awayLeaguePlayers: pair[1].leaguePlayers || [],
         };
         return goalPack;
       });
@@ -649,9 +682,112 @@
     return total;
   }
 
+  /** 按进球数取前 N 档。同一进球数同一名次，不把后面的人挤掉。 */
+  function denseGoalRanks(entries, limit) {
+    const tiers = [];
+    (entries || []).forEach(function (entry) {
+      const goals = entry && entry.goals;
+      if (goals > 0 && tiers.indexOf(goals) < 0) tiers.push(goals);
+    });
+    tiers.sort(function (a, b) {
+      return b - a;
+    });
+    const rankOf = {};
+    tiers.slice(0, limit || 3).forEach(function (goals, i) {
+      rankOf[goals] = i + 1;
+    });
+    const byId = {};
+    (entries || []).forEach(function (entry) {
+      if (!entry || !entry.id || !rankOf[entry.goals]) return;
+      byId[String(entry.id)] = rankOf[entry.goals];
+    });
+    return byId;
+  }
+
+  function topScorers(players, limit) {
+    const ranks = denseGoalRanks(players, limit);
+    return (players || [])
+      .filter(function (p) {
+        return p && p.id && ranks[String(p.id)];
+      })
+      .map(function (p) {
+        return {
+          id: String(p.id),
+          name: p.name || '',
+          goals: p.goals,
+          rank: ranks[String(p.id)],
+        };
+      })
+      .sort(function (a, b) {
+        if (a.rank !== b.rank) return a.rank - b.rank;
+        return String(a.name || '').localeCompare(String(b.name || ''), 'zh');
+      });
+  }
+
+  function goalEntriesIn(root, goalMap) {
+    const entries = [];
+    if (!root) return entries;
+    root.querySelectorAll('.play').forEach(function (playEl) {
+      const id = playerId(playEl);
+      const goals = id && goalMap[String(id)];
+      if (id && goals) entries.push({ id: String(id), goals: goals });
+    });
+    return entries;
+  }
+
+  function withGoalRanks(entries, fn) {
+    const prev = goalRankScope;
+    goalRankScope = denseGoalRanks(entries, 3);
+    try {
+      return fn();
+    } finally {
+      goalRankScope = prev;
+    }
+  }
+
+  function goalCountEntries(players) {
+    return (players || []).map(function (p) {
+      return { id: p && p.id, goals: cmpGoalCount(p) };
+    });
+  }
+
+  function playersInCols(cols) {
+    const list = [];
+    (cols || []).forEach(function (col) {
+      (col.players || []).forEach(function (p) {
+        list.push(p);
+      });
+    });
+    return list;
+  }
+
+  function goalTopNow() {
+    const empty = { home: [], away: [], byId: {} };
+    if (!goalPack) return empty;
+    const mode = goalLeagueOnly ? 'league' : 'all';
+    if (goalPack.topMode === mode && goalPack.topCache) return goalPack.topCache;
+    const home = topScorers(goalLeagueOnly ? goalPack.homeLeaguePlayers : goalPack.homePlayers, 3);
+    const away = topScorers(goalLeagueOnly ? goalPack.awayLeaguePlayers : goalPack.awayPlayers, 3);
+    const byId = {};
+    home.concat(away).forEach(function (p) {
+      byId[p.id] = p.rank;
+    });
+    goalPack.topMode = mode;
+    goalPack.topCache = { home: home, away: away, byId: byId };
+    return goalPack.topCache;
+  }
+
+  function goalRankOf(id) {
+    if (!showGoals || !id) return 0;
+    return goalTopNow().byId[String(id)] || 0;
+  }
+
   function renderGoalMarks() {
     document.querySelectorAll('.tm-lv-goal, .tm-lv-goal-sum').forEach(function (el) {
       el.remove();
+    });
+    document.querySelectorAll('#matchBox2 .tm-lv-top1, #matchBox2 .tm-lv-top2, #matchBox2 .tm-lv-top3').forEach(function (el) {
+      el.classList.remove('tm-lv-top1', 'tm-lv-top2', 'tm-lv-top3');
     });
     syncGoalToggle();
     if (!showGoals || !goalPack) return;
@@ -661,13 +797,32 @@
     refreshing = true;
     try {
       const goalMap = goalLeagueOnly ? goalPack.leagueById || {} : goalPack.byId || {};
+      const pitchRank = {
+        home: denseGoalRanks(goalEntriesIn(box.querySelector('.plays .home'), goalMap), 3),
+        away: denseGoalRanks(goalEntriesIn(box.querySelector('.plays .guest'), goalMap), 3),
+      };
+      const squadRank = { home: {}, away: {} };
+      ['home', 'away'].forEach(function (side) {
+        const sel = side === 'home' ? '.home' : '.guest';
+        const entries = [];
+        box.querySelectorAll('.plays ' + sel + ', .backupPlay ' + sel + ', .backupPlay2 ' + sel + ', .hurtPlay ' + sel).forEach(function (root) {
+          goalEntriesIn(root, goalMap).forEach(function (entry) {
+            entries.push(entry);
+          });
+        });
+        squadRank[side] = denseGoalRanks(entries, 3);
+      });
       box.querySelectorAll('.play').forEach(function (playEl) {
         const id = playerId(playEl);
         const goals = id && goalMap[String(id)];
         if (!goals) return;
+        const side = playEl.closest('.guest') ? 'away' : playEl.closest('.home') ? 'home' : '';
+        const onPitch = !!playEl.closest('.plays');
+        const rank = side ? ((onPitch ? pitchRank[side] : squadRank[side])[String(id)] || 0) : 0;
+        if (rank) playEl.classList.add('tm-lv-top' + rank);
         const badge = document.createElement('span');
-        badge.className = 'tm-lv-goal';
-        badge.title = goals + '球';
+        badge.className = 'tm-lv-goal' + (rank ? ' tm-lv-goal-r' + rank : '');
+        badge.title = rank ? (onPitch ? '场上进球第' : '队内进球第') + rank + '，' + goals + '球' : goals + '球';
         badge.innerHTML = BALL_ICON + '<span>' + goals + '</span>';
         if (playEl.closest('.plays')) {
           const host = playEl.querySelector('span') || playEl;
@@ -1913,7 +2068,15 @@
   function cmpGoalBadge(p) {
     const goals = cmpGoalCount(p);
     if (!goals) return '';
-    return '<u class="tm-lv-cmp-gmark" title="' + goals + '球">' + BALL_ICON + '<span>' + goals + '</span></u>';
+    const rank = goalRankOf(p && p.id);
+    const cls = 'tm-lv-cmp-gmark' + (rank ? ' tm-lv-goal-r' + rank : '');
+    const title = rank ? '队内进球第' + rank + '，' + goals + '球' : goals + '球';
+    return '<u class="' + cls + '" title="' + title + '">' + BALL_ICON + '<span>' + goals + '</span></u>';
+  }
+
+  function cmpRankCls(p) {
+    const rank = goalRankOf(p && p.id);
+    return rank ? ' tm-lv-top' + rank : '';
   }
 
   function cmpGoalSums() {
@@ -1973,7 +2136,7 @@
     const img = p.img || PITCH_NOPHOTO;
     const tag = mark.tag ? '<em>' + escHtml(mark.tag) + '</em>' : '';
     const title = escHtml((mark.tag ? mark.tag + ' ' : '') + cmpName(p));
-    const edge = cmpCardEdges(p, teamId, 'tm-lv-cmp-pl ' + mark.cls, title);
+    const edge = cmpCardEdges(p, teamId, 'tm-lv-cmp-pl ' + mark.cls + cmpRankCls(p), title);
     return (
       edge.open +
       cmpGoalBadge(p) +
@@ -1994,7 +2157,7 @@
   function cmpBenchCard(p, mark, side, teamId) {
     const tag = mark.tag ? '<em>' + escHtml(mark.tag) + '</em>' : '';
     const title = escHtml((mark.tag ? mark.tag + ' ' : '') + cmpName(p));
-    const edge = cmpCardEdges(p, teamId, 'tm-lv-cmp-bc tm-lv-cmp-bc-' + side + ' ' + mark.cls, title);
+    const edge = cmpCardEdges(p, teamId, 'tm-lv-cmp-bc tm-lv-cmp-bc-' + side + ' ' + mark.cls + cmpRankCls(p), title);
     return (
       edge.open +
       cmpGoalBadge(p) +
@@ -2370,42 +2533,49 @@
       const pastSet = cmpIdSet(pastXi);
       const n = cols.length || 1;
       const colW = n <= 5 ? 100 : 500 / n;
-      const pitch = (cols || [])
-        .map(function (col, i) {
-          return (
-            '<div class="tm-lv-cmp-col" style="left:' +
-            i * colW +
-            'px;width:' +
-            colW +
-            'px;top:' +
-            Math.max(0, (480 - ((col.players || []).length * 95 - 15)) / 2) +
-            'px">' +
-            col.players
-              .map(function (player) {
-                return cmpPitchCard(player, cmpXiMark(player, curXiSet, hurtSet), teamId);
-              })
-              .join('') +
-            '</div>'
-          );
-        })
-        .join('');
+      const pitch = withGoalRanks(goalCountEntries(pastXi), function () {
+        return (cols || [])
+          .map(function (col, i) {
+            return (
+              '<div class="tm-lv-cmp-col" style="left:' +
+              i * colW +
+              'px;width:' +
+              colW +
+              'px;top:' +
+              Math.max(0, (480 - ((col.players || []).length * 95 - 15)) / 2) +
+              'px">' +
+              col.players
+                .map(function (player) {
+                  return cmpPitchCard(player, cmpXiMark(player, curXiSet, hurtSet), teamId);
+                })
+                .join('') +
+              '</div>'
+            );
+          })
+          .join('');
+      });
       const added = curXi.filter(function (player) {
         return player.id && !pastSet[player.id];
       });
-      const news = added.length
-        ? added
-            .map(function (player) {
-              return cmpBenchCard(player, { cls: 'new', tag: '新' }, side, teamId);
-            })
-            .join('')
-        : '';
-      const bench = pastBench.length
-        ? pastBench
-            .map(function (player) {
-              return cmpBenchCard(player, cmpBenchMark(player, curXiSet, curBenchSet, hurtSet), side, teamId);
-            })
-            .join('')
-        : '<span class="tm-lv-cmp-empty">那场没有替补</span>';
+      const squadEntries = goalCountEntries(pastXi.concat(pastBench).concat(added));
+      const news = withGoalRanks(squadEntries, function () {
+        return added.length
+          ? added
+              .map(function (player) {
+                return cmpBenchCard(player, { cls: 'new', tag: '新' }, side, teamId);
+              })
+              .join('')
+          : '';
+      });
+      const bench = withGoalRanks(squadEntries, function () {
+        return pastBench.length
+          ? pastBench
+              .map(function (player) {
+                return cmpBenchCard(player, cmpBenchMark(player, curXiSet, curBenchSet, hurtSet), side, teamId);
+              })
+              .join('')
+          : '<span class="tm-lv-cmp-empty">那场没有替补</span>';
+      });
       return { cap: cap, pitch: pitch, news: news, bench: bench, pastSet: pastSet, meta: meta };
     }
     const home = sideBlock('home');
@@ -2460,28 +2630,38 @@
     const curHomeMeta = currentSideMeta('home');
     const curAwayMeta = currentSideMeta('away');
     const curField = fieldHtml(
-      colsHtml(curHomeCols, function (player) {
-        return cmpPitchCard(player, curXiMark(player, home.pastSet), cmpPack.home.teamId);
+      withGoalRanks(goalCountEntries(playersInCols(curHomeCols)), function () {
+        return colsHtml(curHomeCols, function (player) {
+          return cmpPitchCard(player, curXiMark(player, home.pastSet), cmpPack.home.teamId);
+        });
       }),
-      colsHtml(curAwayCols, function (player) {
-        return cmpPitchCard(player, curXiMark(player, away.pastSet), cmpPack.away.teamId);
+      withGoalRanks(goalCountEntries(playersInCols(curAwayCols)), function () {
+        return colsHtml(curAwayCols, function (player) {
+          return cmpPitchCard(player, curXiMark(player, away.pastSet), cmpPack.away.teamId);
+        });
       }),
       cmpMidHtml(curHomeMeta, curAwayMeta, { singleScore: true }) +
         cmpCoachLineHtml(curHomeMeta, curAwayMeta, {}) +
         cmpCornerBarsHtml(curHomeMeta, curAwayMeta) +
         cmpGoalSums()
     );
+    const curHomeSquad = currentCmpXi('home').concat(currentCmpBench('home'));
+    const curAwaySquad = currentCmpXi('away').concat(currentCmpBench('away'));
     const curBench = benchHtml(
-      currentCmpBench('home')
-        .map(function (player) {
-          return cmpBenchCard(player, plain, 'home', cmpPack.home.teamId);
-        })
-        .join(''),
-      currentCmpBench('away')
-        .map(function (player) {
-          return cmpBenchCard(player, plain, 'away', cmpPack.away.teamId);
-        })
-        .join('')
+      withGoalRanks(goalCountEntries(curHomeSquad), function () {
+        return currentCmpBench('home')
+          .map(function (player) {
+            return cmpBenchCard(player, plain, 'home', cmpPack.home.teamId);
+          })
+          .join('');
+      }),
+      withGoalRanks(goalCountEntries(curAwaySquad), function () {
+        return currentCmpBench('away')
+          .map(function (player) {
+            return cmpBenchCard(player, plain, 'away', cmpPack.away.teamId);
+          })
+          .join('');
+      })
     );
     const curCap =
       '<div class="tm-lv-cmp-cap"><b>本场</b> ' +
@@ -6130,6 +6310,39 @@
       'min-height: 0 !important;' +
       'vertical-align: baseline !important;' +
       '}' +
+      '#matchBox2 .plays .playBox .play span > .tm-lv-goal.tm-lv-goal-r1,' +
+      '#matchBox2 .backupPlay .tm-lv-goal.tm-lv-goal-r1,' +
+      '#matchBox2 .backupPlay2 .tm-lv-goal.tm-lv-goal-r1,' +
+      '#matchBox2 .hurtPlay .tm-lv-goal.tm-lv-goal-r1 {' +
+      'background: #fff7d6;' +
+      'color: #a16207;' +
+      'box-shadow: 0 0 0 1px #f5d06a;' +
+      '}' +
+      '#matchBox2 .plays .playBox .play span > .tm-lv-goal.tm-lv-goal-r2,' +
+      '#matchBox2 .backupPlay .tm-lv-goal.tm-lv-goal-r2,' +
+      '#matchBox2 .backupPlay2 .tm-lv-goal.tm-lv-goal-r2,' +
+      '#matchBox2 .hurtPlay .tm-lv-goal.tm-lv-goal-r2 {' +
+      'background: #bae6fd;' +
+      'color: #075985;' +
+      'box-shadow: 0 0 0 1px #38bdf8;' +
+      '}' +
+      '#matchBox2 .plays .playBox .play span > .tm-lv-goal.tm-lv-goal-r3,' +
+      '#matchBox2 .backupPlay .tm-lv-goal.tm-lv-goal-r3,' +
+      '#matchBox2 .backupPlay2 .tm-lv-goal.tm-lv-goal-r3,' +
+      '#matchBox2 .hurtPlay .tm-lv-goal.tm-lv-goal-r3 {' +
+      'background: #bbf7d0;' +
+      'color: #166534;' +
+      'box-shadow: 0 0 0 1px #4ade80;' +
+      '}' +
+      '#matchBox2 .play.tm-lv-top1 .headpic {' +
+      'box-shadow: 0 0 0 2px #f5c542;' +
+      '}' +
+      '#matchBox2 .play.tm-lv-top2 .headpic {' +
+      'box-shadow: 0 0 0 3px #0ea5e9;' +
+      '}' +
+      '#matchBox2 .play.tm-lv-top3 .headpic {' +
+      'box-shadow: 0 0 0 3px #4ade80;' +
+      '}' +
       '#matchBox2 .backupPlay .tm-lv-goal,' +
       '#matchBox2 .hurtPlay .tm-lv-goal {' +
       'display: inline-flex !important;' +
@@ -6673,6 +6886,12 @@
       'transform: translate(-50%, -70%);' +
       '}' +
       '.tm-lv-cmp-bc > .tm-lv-cmp-gmark { margin-right: 2px; }' +
+      '.tm-lv-cmp-gmark.tm-lv-goal-r1 { background: #fff7d6; color: #a16207; box-shadow: 0 0 0 1px #f5d06a; }' +
+      '.tm-lv-cmp-gmark.tm-lv-goal-r2 { background: #bae6fd; color: #075985; box-shadow: 0 0 0 1px #38bdf8; }' +
+      '.tm-lv-cmp-gmark.tm-lv-goal-r3 { background: #bbf7d0; color: #166534; box-shadow: 0 0 0 1px #4ade80; }' +
+      '.tm-lv-cmp-pl.tm-lv-top1 .tm-lv-cmp-av { outline: 2px solid #f5c542; outline-offset: 1px; }' +
+      '.tm-lv-cmp-pl.tm-lv-top2 .tm-lv-cmp-av { outline: 3px solid #0ea5e9; outline-offset: 1px; }' +
+      '.tm-lv-cmp-pl.tm-lv-top3 .tm-lv-cmp-av { outline: 3px solid #4ade80; outline-offset: 1px; }' +
       '.tm-lv-synth-flag {' +
       'display: inline-block;' +
       'margin-left: 3px;' +
