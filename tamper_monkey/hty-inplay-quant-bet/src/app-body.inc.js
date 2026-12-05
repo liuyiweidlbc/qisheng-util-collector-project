@@ -22,6 +22,7 @@ const MATCH_TIP_ID = 'tm-hty-inplay-match-tip';
     const STRATEGY_POLL_MS = 30000;
     const STAKE_MODE_KEY = 'tm_hty_inplay_stake_mode';
     const BET_DEDUP_KEY = 'tm_hty_inplay_bet_dedup';
+    const LIVE_VIDEO_KEY = 'tm_hty_inplay_live_video';
     const STAKE_MODE_OPTIONS = {
         strategy: { label: '策略实际金额', value: null, input: null },
         '2.5': { label: '2.5', value: 2.5, input: '2.5' },
@@ -540,6 +541,7 @@ const MATCH_TIP_ID = 'tm-hty-inplay-match-tip';
     let matchEndedWatchTimer = null;
     let stakeMode = loadStakeMode();
     let betDedupEnabled = loadBetDedupEnabled();
+    let liveVideoEnabled = loadLiveVideoEnabled();
 
     function loadBetDedupEnabled() {
         try {
@@ -558,6 +560,98 @@ const MATCH_TIP_ID = 'tm-hty-inplay-match-tip';
 
     function isBetDedupEnabled() {
         return betDedupEnabled;
+    }
+
+    function loadLiveVideoEnabled() {
+        try {
+            return localStorage.getItem(LIVE_VIDEO_KEY) === '1';
+        } catch (e) { /* ignore */ }
+        return false;
+    }
+
+    function saveLiveVideoEnabled(enabled) {
+        try {
+            localStorage.setItem(LIVE_VIDEO_KEY, enabled ? '1' : '0');
+        } catch (e) { /* ignore */ }
+    }
+
+    /** 登录后的赛事直播：video[data-game-iid]，source 常为 temp_video.mp4，src 为 blob */
+    function isLiveMatchVideo(video) {
+        if (!video || video.tagName !== 'VIDEO') return false;
+        if (video.hasAttribute('data-game-iid') || video.hasAttribute('data-current-game-iid')) return true;
+        const src = (video.getAttribute('src') || '') + ' ' + (video.currentSrc || '');
+        if (/temp_video\.mp4/i.test(src)) return true;
+        const source = video.querySelector('source');
+        return !!(source && /temp_video\.mp4/i.test(source.getAttribute('src') || ''));
+    }
+
+    function holdLiveVideo(video) {
+        if (!isLiveMatchVideo(video) || liveVideoEnabled) return;
+        try {
+            if (video.dataset.tmHtyLiveMuted === undefined) {
+                video.dataset.tmHtyLiveMuted = video.muted ? '1' : '0';
+            }
+            video.muted = true;
+            if (!video.paused) video.pause();
+        } catch (e) { /* ignore */ }
+        if (video.dataset.tmHtyLiveGuard === '1') return;
+        video.dataset.tmHtyLiveGuard = '1';
+        const origPlay = video.play;
+        video.play = function () {
+            if (!liveVideoEnabled) {
+                try { video.pause(); } catch (err) { /* ignore */ }
+                return Promise.resolve();
+            }
+            return origPlay.apply(video, arguments);
+        };
+    }
+
+    function releaseLiveVideo(video) {
+        if (!isLiveMatchVideo(video)) return;
+        try {
+            if (video.dataset.tmHtyLiveMuted === '0') video.muted = false;
+            const pending = video.play();
+            if (pending && typeof pending.catch === 'function') pending.catch(function () {});
+        } catch (e) { /* ignore */ }
+    }
+
+    function applyLiveVideoControl() {
+        const videos = document.querySelectorAll('video');
+        for (let i = 0; i < videos.length; i++) {
+            if (liveVideoEnabled) releaseLiveVideo(videos[i]);
+            else holdLiveVideo(videos[i]);
+        }
+    }
+
+    function installLiveVideoGuard() {
+        if (installLiveVideoGuard.done) return;
+        installLiveVideoGuard.done = true;
+        document.addEventListener('play', function (e) {
+            if (liveVideoEnabled) return;
+            const video = e.target;
+            if (!video || video.tagName !== 'VIDEO' || !isLiveMatchVideo(video)) return;
+            try { video.pause(); } catch (err) { /* ignore */ }
+        }, true);
+
+        let scanTimer = null;
+        const observer = new MutationObserver(function () {
+            if (liveVideoEnabled || scanTimer) return;
+            scanTimer = setTimeout(function () {
+                scanTimer = null;
+                if (!liveVideoEnabled) applyLiveVideoControl();
+            }, 250);
+        });
+        const attach = function () {
+            const root = document.documentElement || document.body;
+            if (!root) return;
+            observer.observe(root, { childList: true, subtree: true });
+            if (!liveVideoEnabled) applyLiveVideoControl();
+            setInterval(function () {
+                if (!liveVideoEnabled) applyLiveVideoControl();
+            }, 1000);
+        };
+        if (document.documentElement) attach();
+        else document.addEventListener('DOMContentLoaded', attach);
     }
 
     /** ruleMeetIgnore: -1待确认 0未执行 1已中止 2已执行 */
@@ -11589,10 +11683,12 @@ const MATCH_TIP_ID = 'tm-hty-inplay-match-tip';
                 '#' + PANEL_ID + '.tm-hty-collapsed .tm-hty-title,' +
                 '#' + PANEL_ID + '.tm-hty-collapsed .tm-hty-version,' +
                 '#' + PANEL_ID + '.tm-hty-collapsed .tm-hty-login,' +
+                '#' + PANEL_ID + '.tm-hty-collapsed .tm-hty-live,' +
                 '#' + PANEL_ID + '.tm-hty-collapsed .tm-hty-collapse,' +
                 '#' + PANEL_ID + '.tm-hty-ball .tm-hty-title,' +
                 '#' + PANEL_ID + '.tm-hty-ball .tm-hty-version,' +
                 '#' + PANEL_ID + '.tm-hty-ball .tm-hty-login,' +
+                '#' + PANEL_ID + '.tm-hty-ball .tm-hty-live,' +
                 '#' + PANEL_ID + '.tm-hty-ball .tm-hty-collapse{display:none;}' +
                 '#' + PANEL_ID + ' .tm-hty-ball-label{display:none;}' +
                 '#' + PANEL_ID + '.tm-hty-collapsed .tm-hty-ball-label,' +
@@ -11602,6 +11698,13 @@ const MATCH_TIP_ID = 'tm-hty-inplay-match-tip';
                 '#' + PANEL_ID + ' .tm-hty-title{flex:1;}' +
                 '#' + PANEL_ID + ' .tm-hty-version{font-weight:400;color:#64748b;font-size:10px;margin-left:4px;}' +
                 '#' + PANEL_ID + ' .tm-hty-collapse{border:0;background:transparent;color:#94a3b8;cursor:pointer;font-size:12px;padding:0 2px;}' +
+                '#' + PANEL_ID + ' .tm-hty-live{display:inline-flex;align-items:center;gap:4px;flex:none;border:1px solid #475569;' +
+                'background:#0f172a;color:#94a3b8;border-radius:999px;padding:1px 6px;font-size:10px;font-weight:600;line-height:1.4;cursor:pointer;}' +
+                '#' + PANEL_ID + ' .tm-hty-live-knob{position:relative;width:18px;height:10px;border-radius:999px;background:#334155;flex:none;}' +
+                '#' + PANEL_ID + ' .tm-hty-live-knob:after{content:"";position:absolute;top:1px;left:1px;width:8px;height:8px;border-radius:50%;background:#94a3b8;transition:transform .15s;}' +
+                '#' + PANEL_ID + ' .tm-hty-live.is-on{border-color:#166534;color:#86efac;background:#052e16;}' +
+                '#' + PANEL_ID + ' .tm-hty-live.is-on .tm-hty-live-knob{background:#166534;}' +
+                '#' + PANEL_ID + ' .tm-hty-live.is-on .tm-hty-live-knob:after{transform:translateX(8px);background:#bbf7d0;}' +
                 '#' + PANEL_ID + ' .tm-hty-body{padding:10px 10px 8px;min-width:0;}' +
                 '#' + PANEL_ID + ' .tm-hty-row{display:flex;gap:6px;margin-bottom:6px;align-items:flex-start;min-width:0;}' +
                 '#' + PANEL_ID + ' .tm-hty-label{flex:0 0 52px;color:#94a3b8;white-space:nowrap;}' +
@@ -11732,6 +11835,10 @@ const MATCH_TIP_ID = 'tm-hty-inplay-match-tip';
         panel.innerHTML =
             '<div class="tm-hty-head">' +
             '<span class="tm-hty-title">HTY 滚球量化<span class="tm-hty-version">v' + SCRIPT_VERSION + '</span></span>' +
+            '<button type="button" class="tm-hty-live' + (liveVideoEnabled ? ' is-on' : '') + '" title="' +
+            (liveVideoEnabled ? '视频直播已开启' : '视频直播已关闭') + '" aria-pressed="' +
+            (liveVideoEnabled ? 'true' : 'false') + '">' +
+            '<span class="tm-hty-live-knob"></span><span class="tm-hty-live-label">直播</span></button>' +
             '<span class="tm-hty-ball-label">量化</span>' +
             '<span class="tm-hty-login">检测中</span>' +
             '<button type="button" class="tm-hty-collapse" title="折叠/展开">▾</button>' +
@@ -11795,9 +11902,22 @@ const MATCH_TIP_ID = 'tm-hty-inplay-match-tip';
             '</div>';
 
         panel.querySelector('.tm-hty-head').addEventListener('click', function (e) {
-            if (e.target.closest('.tm-hty-collapse') || e.target.closest('.tm-hty-login')) return;
+            if (e.target.closest('.tm-hty-collapse') || e.target.closest('.tm-hty-login') || e.target.closest('.tm-hty-live')) return;
             togglePanelCollapsed();
         });
+        const liveBtn = panel.querySelector('.tm-hty-live');
+        if (liveBtn) {
+            liveBtn.addEventListener('click', function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                liveVideoEnabled = !liveVideoEnabled;
+                saveLiveVideoEnabled(liveVideoEnabled);
+                liveBtn.classList.toggle('is-on', liveVideoEnabled);
+                liveBtn.setAttribute('aria-pressed', liveVideoEnabled ? 'true' : 'false');
+                liveBtn.title = liveVideoEnabled ? '视频直播已开启' : '视频直播已关闭';
+                applyLiveVideoControl();
+            });
+        }
         panel.querySelector('.tm-hty-collapse').addEventListener('click', function (e) {
             e.stopPropagation();
             togglePanelCollapsed();
@@ -12044,6 +12164,7 @@ const MATCH_TIP_ID = 'tm-hty-inplay-match-tip';
         start();
     }
 
+    installLiveVideoGuard();
     ensureWrongSportSectionGuard();
     if (document.body) {
         boot();

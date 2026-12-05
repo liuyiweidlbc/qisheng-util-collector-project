@@ -78,3 +78,130 @@
     } catch (e2) { /* ignore */ }
   }
 })();
+
+/* document-start：禁止页面把日志 POST 到 telemetry.* /v1/logs（XHR / fetch / sendBeacon） */
+(function () {
+  'use strict';
+  var w = (typeof unsafeWindow !== 'undefined' && unsafeWindow) ? unsafeWindow : window;
+  if (!w || w.__htyBlockLogUpload) return;
+  try { w.__htyBlockLogUpload = true; } catch (e) { return; }
+
+  function isLogUpload(url) {
+    var raw = '';
+    try {
+      if (url && typeof url === 'object' && typeof url.url === 'string') raw = url.url;
+      else raw = String(url == null ? '' : url);
+    } catch (e) { return false; }
+    if (!raw) return false;
+    try {
+      var u = new w.URL(raw, w.location.href);
+      var host = String(u.hostname || '').toLowerCase();
+      var path = String(u.pathname || '').toLowerCase().replace(/\/+$/, '');
+      return host.indexOf('telemetry.') === 0 && path === '/v1/logs';
+    } catch (e2) {
+      return /https?:\/\/telemetry\.[^/\s]+\/v1\/logs(?:[/?#]|$)/i.test(raw);
+    }
+  }
+
+  var lastNote = 0;
+  function note(url) {
+    var now = Date.now();
+    if (now - lastNote < 8000) return;
+    lastNote = now;
+    try { console.info('[hty-inplay] 已拦截日志上传', String(url || '')); } catch (e) { /* ignore */ }
+  }
+
+  var sinkUrl = '';
+  function logSink() {
+    if (sinkUrl) return sinkUrl;
+    try {
+      sinkUrl = w.URL.createObjectURL(new w.Blob(['{}'], { type: 'application/json' }));
+    } catch (e) {
+      sinkUrl = '';
+    }
+    return sinkUrl;
+  }
+
+  try {
+    var XHR = w.XMLHttpRequest;
+    if (XHR && XHR.prototype && XHR.prototype.open && !XHR.prototype.open.__htyBlockLogs) {
+      var origOpen = XHR.prototype.open;
+      var origSend = XHR.prototype.send;
+      var wrappedOpen = function (method, url) {
+        if (isLogUpload(url)) {
+          this.__htyBlockLogs = true;
+          this.__htyBlockLogsUrl = String(url || '');
+          note(url);
+          var sink = logSink();
+          if (sink) return origOpen.call(this, 'GET', sink);
+          return origOpen.call(this, method || 'GET', String(url || ''));
+        }
+        this.__htyBlockLogs = false;
+        return origOpen.apply(this, arguments);
+      };
+      wrappedOpen.__htyBlockLogs = true;
+      XHR.prototype.open = wrappedOpen;
+      XHR.prototype.send = function (body) {
+        if (this.__htyBlockLogs) {
+          if (logSink()) return origSend.call(this, null);
+          var xhr = this;
+          setTimeout(function () {
+            try { xhr.abort(); } catch (e) { /* ignore */ }
+          }, 0);
+          return;
+        }
+        return origSend.apply(this, arguments);
+      };
+    }
+  } catch (e) { /* ignore */ }
+
+  try {
+    if (typeof w.fetch === 'function' && !w.fetch.__htyBlockLogs) {
+      var origFetch = w.fetch;
+      var wrappedFetch = function (input, init) {
+        var url = input;
+        try {
+          if (typeof Request !== 'undefined' && input instanceof Request) url = input.url;
+          else if (input && typeof input === 'object' && typeof input.url === 'string') url = input.url;
+          else url = input;
+        } catch (e) { url = input; }
+        if (isLogUpload(url)) {
+          note(url);
+          try {
+            return Promise.resolve(new w.Response('{}', {
+              status: 200,
+              statusText: 'OK',
+              headers: { 'Content-Type': 'application/json' },
+            }));
+          } catch (e2) {
+            return Promise.resolve(new Response('{}', { status: 200 }));
+          }
+        }
+        return origFetch.apply(this, arguments);
+      };
+      wrappedFetch.__htyBlockLogs = true;
+      w.fetch = wrappedFetch;
+    }
+  } catch (e) { /* ignore */ }
+
+  try {
+    var navProto = w.Navigator && w.Navigator.prototype;
+    var beaconHost = navProto && typeof navProto.sendBeacon === 'function' ? navProto : w.navigator;
+    if (beaconHost && typeof beaconHost.sendBeacon === 'function' && !beaconHost.sendBeacon.__htyBlockLogs) {
+      var origBeacon = beaconHost.sendBeacon;
+      var wrappedBeacon = function (url, data) {
+        if (isLogUpload(url)) {
+          note(url);
+          return true;
+        }
+        return origBeacon.apply(this, arguments);
+      };
+      wrappedBeacon.__htyBlockLogs = true;
+      beaconHost.sendBeacon = wrappedBeacon;
+    }
+  } catch (e) { /* ignore */ }
+
+  try {
+    console.log('[hty-inplay] document-start：日志上传已拦截（telemetry */v1/logs）');
+  } catch (e) { /* ignore */ }
+})();
