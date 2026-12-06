@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         竞彩 赔率×支持率 返还率
 // @namespace    https://www.sporttery.cn/
-// @version      1.11.0
-// @description  胜平负：返还率=赔率×支持率；止售后恢复赔率可点与单关标识；登录弹窗出现即关闭；允许同场 HAD+HHAD 及再选其他场；右击打开单场方案计算器（含复制出票）；目标含平均/保体/亏/盈分组；左击选中与目标 localStorage 持久化，无该场则清除；磁吸刷新调接口更新；仅显示单关/奖金变化勾选记忆并有效过滤
+// @version      1.12.2
+// @description  胜平负：返还率=赔率×支持率；止售后恢复赔率可点与单关标识；登录弹窗出现即关闭；允许同场 HAD+HHAD 及再选其他场；右击打开单场方案计算器（含复制出票）；目标含平均/保体/亏/盈分组；左击选中与目标 localStorage 持久化，无该场则清除；磁吸刷新调接口更新；仅显示单关/奖金变化勾选记忆并有效过滤；右侧主场/客场首赔与联赛快选；左侧止售日统计（单关/四大·法甲/小联赛+堆叠条）
 // @match        https://www.sporttery.cn/jc/jsq/zqspf/*
 // @match        http://www.sporttery.cn/jc/jsq/zqspf/*
 // @match        https://www.sporttery.cn/jc/jsq/zqspf
@@ -256,6 +256,189 @@
             '}',
             '#' + FAB_ID + '.tm-loading {',
             '  opacity: 0.92;',
+            '}',
+            '#mainTbl tr.listTr.tm-spf-tool-hide {',
+            '  display: none !important;',
+            '}',
+            '#tm-spf-side-tools {',
+            '  position: fixed;',
+            '  z-index: 2147482000;',
+            '  display: flex;',
+            '  flex-direction: column;',
+            '  gap: 6px;',
+            '  align-items: stretch;',
+            '}',
+            '#tm-spf-side-tools button {',
+            '  padding: 4px 8px;',
+            '  border: 1px solid #8dc6e3;',
+            '  border-radius: 4px;',
+            '  background: #fff;',
+            '  color: #1f6f9f;',
+            '  font-size: 12px;',
+            '  line-height: 18px;',
+            '  cursor: pointer;',
+            '  box-shadow: 0 1px 4px rgba(31, 111, 159, 0.12);',
+            '  white-space: nowrap;',
+            '}',
+            '#tm-spf-side-tools button.tm-on {',
+            '  background: #d4eefc;',
+            '  border-color: #1f6f9f;',
+            '  color: #155a80;',
+            '  font-weight: 700;',
+            '}',
+            '#tm-spf-lg-wrap { position: relative; }',
+            '#tm-spf-lg-panel, #tm-spf-stats-panel {',
+            '  display: none;',
+            '  position: absolute;',
+            '  top: 0;',
+            '  right: calc(100% + 6px);',
+            '  min-width: 260px;',
+            '  max-width: 340px;',
+            '  padding: 8px;',
+            '  background: #fff;',
+            '  border: 1px solid #8dc6e3;',
+            '  border-radius: 8px;',
+            '  box-shadow: 0 8px 24px rgba(31, 111, 159, 0.18);',
+            '}',
+            '#tm-spf-stats-panel { min-width: 220px; }',
+            '#tm-spf-lg-panel.tm-open, #tm-spf-stats-panel.tm-open { display: block; }',
+            '#tm-spf-lg-panel .tm-lg-title, #tm-spf-stats-panel .tm-stats-title {',
+            '  font-size: 12px;',
+            '  color: #667;',
+            '  line-height: 16px;',
+            '  margin-bottom: 6px;',
+            '}',
+            '#tm-spf-lg-panel .tm-lg-group { margin-top: 8px; }',
+            '#tm-spf-lg-panel button.tm-lg-head {',
+            '  display: block;',
+            '  width: 100%;',
+            '  text-align: left;',
+            '  border: none;',
+            '  background: transparent;',
+            '  box-shadow: none;',
+            '  padding: 2px 4px;',
+            '  font-weight: 700;',
+            '  border-radius: 4px;',
+            '  color: #234;',
+            '}',
+            '#tm-spf-lg-panel button.tm-lg-head.tm-on {',
+            '  background: #d4eefc;',
+            '  color: #155a80;',
+            '}',
+            '#tm-spf-lg-panel .tm-lg-chips {',
+            '  display: flex;',
+            '  flex-wrap: wrap;',
+            '  gap: 4px;',
+            '  margin-top: 4px;',
+            '}',
+            '#tm-spf-lg-panel .tm-lg-chips button { width: auto; }',
+            '#tm-spf-stats-panel .tm-stats-day {',
+            '  margin-top: 8px;',
+            '  padding-top: 6px;',
+            '  border-top: 1px solid #e6f2fa;',
+            '}',
+            '#tm-spf-stats-panel .tm-stats-day:first-of-type {',
+            '  margin-top: 0;',
+            '  padding-top: 0;',
+            '  border-top: none;',
+            '}',
+            '#tm-spf-stats-panel .tm-stats-day-h {',
+            '  font-size: 12px;',
+            '  font-weight: 700;',
+            '  color: #155a80;',
+            '  margin-bottom: 4px;',
+            '}',
+            '#tm-spf-stats-panel .tm-stats-day-b,',
+            '#tm-spf-left-stats .tm-stats-day-b {',
+            '  font-size: 12px;',
+            '  color: #345;',
+            '  line-height: 1.55;',
+            '}',
+            '#tm-spf-stats-panel .tm-stats-day-b b,',
+            '#tm-spf-left-stats .tm-stats-day-b b {',
+            '  color: #1f6f9f;',
+            '}',
+            '#tm-spf-stats-panel .tm-stats-bar,',
+            '#tm-spf-left-stats .tm-stats-bar {',
+            '  display: flex;',
+            '  height: 8px;',
+            '  margin-top: 5px;',
+            '  border-radius: 999px;',
+            '  overflow: hidden;',
+            '  background: #eef5fa;',
+            '}',
+            '#tm-spf-stats-panel .tm-stats-bar > span,',
+            '#tm-spf-left-stats .tm-stats-bar > span {',
+            '  display: block;',
+            '  height: 100%;',
+            '  min-width: 0;',
+            '}',
+            '#tm-spf-stats-panel .tm-stats-bar > span.tm-big4,',
+            '#tm-spf-left-stats .tm-stats-bar > span.tm-big4 { background: #1d7ddf; }',
+            '#tm-spf-stats-panel .tm-stats-bar > span.tm-fa,',
+            '#tm-spf-left-stats .tm-stats-bar > span.tm-fa { background: #49bb63; }',
+            '#tm-spf-stats-panel .tm-stats-bar > span.tm-small,',
+            '#tm-spf-left-stats .tm-stats-bar > span.tm-small { background: #94a3b8; }',
+            '#tm-spf-stats-panel .tm-stats-legend,',
+            '#tm-spf-left-stats .tm-stats-legend {',
+            '  display: flex;',
+            '  flex-wrap: wrap;',
+            '  gap: 6px 8px;',
+            '  margin-top: 4px;',
+            '  font-size: 11px;',
+            '  color: #667;',
+            '}',
+            '#tm-spf-stats-panel .tm-stats-legend i,',
+            '#tm-spf-left-stats .tm-stats-legend i {',
+            '  display: inline-block;',
+            '  width: 8px;',
+            '  height: 8px;',
+            '  border-radius: 2px;',
+            '  margin-right: 3px;',
+            '  vertical-align: middle;',
+            '}',
+            '#tm-spf-stats-panel .tm-stats-legend i.tm-big4,',
+            '#tm-spf-left-stats .tm-stats-legend i.tm-big4 { background: #1d7ddf; }',
+            '#tm-spf-stats-panel .tm-stats-legend i.tm-fa,',
+            '#tm-spf-left-stats .tm-stats-legend i.tm-fa { background: #49bb63; }',
+            '#tm-spf-stats-panel .tm-stats-legend i.tm-small,',
+            '#tm-spf-left-stats .tm-stats-legend i.tm-small { background: #94a3b8; }',
+            '#tm-spf-left-stats {',
+            '  position: fixed;',
+            '  z-index: 2147481900;',
+            '  width: 168px;',
+            '  max-height: calc(100vh - 100px);',
+            '  overflow: auto;',
+            '  padding: 8px 10px;',
+            '  box-sizing: border-box;',
+            '  background: rgba(255,255,255,0.96);',
+            '  border: 1px solid #8dc6e3;',
+            '  border-radius: 8px;',
+            '  box-shadow: 0 4px 14px rgba(31, 111, 159, 0.12);',
+            '  color: #345;',
+            '  font-size: 12px;',
+            '  line-height: 1.5;',
+            '}',
+            '#tm-spf-left-stats .tm-stats-title {',
+            '  font-size: 12px;',
+            '  color: #667;',
+            '  margin-bottom: 6px;',
+            '}',
+            '#tm-spf-left-stats .tm-stats-day {',
+            '  margin-top: 8px;',
+            '  padding-top: 6px;',
+            '  border-top: 1px solid #e6f2fa;',
+            '}',
+            '#tm-spf-left-stats .tm-stats-day:first-of-type {',
+            '  margin-top: 0;',
+            '  padding-top: 0;',
+            '  border-top: none;',
+            '}',
+            '#tm-spf-left-stats .tm-stats-day-h {',
+            '  font-size: 12px;',
+            '  font-weight: 700;',
+            '  color: #155a80;',
+            '  margin-bottom: 4px;',
             '}',
         ].join('\n');
         (document.head || document.documentElement).appendChild(style);
@@ -841,6 +1024,7 @@
             document.querySelectorAll('#mainTbl tr.listTr').forEach(processRow);
             syncHeaderWidths();
         }
+        ensureSideTools();
         if (PAGE.key === 'spf') spfScheduleRestoreSelections();
     }
 
@@ -895,6 +1079,7 @@
         if (!table || table.__tmSpfObserved) return;
 
         const observer = new MutationObserver(function (mutations) {
+            if (sideDomBusy) return;
             const needProcess = mutations.some(function (m) {
                 if (m.type === 'characterData') return true;
                 return Array.from(m.addedNodes).some(function (node) {
@@ -1054,9 +1239,13 @@
             single.addEventListener('click', function () {
                 saveToolPrefs({ singlePass: !!this.checked });
                 if (this.checked) {
-                    setTimeout(applySinglePassFilter, 0);
+                    setTimeout(function () {
+                        applySinglePassFilter();
+                        applySideToolFilters();
+                    }, 0);
                 } else {
                     restoreSinglePassDateHeaders();
+                    applySideToolFilters();
                 }
             });
         }
@@ -1161,6 +1350,775 @@
         if (btn) btn.click();
     }
 
+    /* ========== 右侧：主场/客场首赔 + 联赛快选 ========== */
+    const SIDE_TOOLS_ID = 'tm-spf-side-tools';
+    const SIDE_LG_PANEL_ID = 'tm-spf-lg-panel';
+    const SIDE_STATS_PANEL_ID = 'tm-spf-stats-panel';
+    const LEFT_STATS_ID = 'tm-spf-left-stats';
+    const BIG4_ORDER = ['英超', '西甲', '意甲', '德甲'];
+    const BIG4_ALIAS = {
+        英超: 1, 西甲: 1, 意甲: 1, 德甲: 1,
+        英格兰超级联赛: 1, 西班牙甲级联赛: 1, 意大利甲级联赛: 1, 德国甲级联赛: 1,
+    };
+    const FA_ALIAS = { 法甲: 1, 法国甲级联赛: 1 };
+    const CUP_ALIAS = {
+        欧冠: 1, 欧联: 1, 欧罗巴: 1, 欧协联: 1, 欧协: 1, 欧会杯: 1,
+        世界杯: 1, 欧洲冠军联赛: 1, 欧罗巴联赛: 1, 欧洲协会联赛: 1, 欧国联: 1,
+        巴西杯: 1,
+    };
+    const LG_GROUP_LABELS = ['四大联赛', '法甲', '其他联赛', '杯赛'];
+    let sideLgOpen = false;
+    let sideStatsOpen = false;
+    const sideLgSelected = {};
+    let sideLgNamesKey = '';
+    let sideSortIndex = null; // 0=主场首赔, 2=客场首赔
+    let sideToolsBound = false;
+    let sideDomBusy = false;
+
+    function withSideDomBusy(fn) {
+        sideDomBusy = true;
+        try {
+            fn();
+        } finally {
+            setTimeout(function () {
+                sideDomBusy = false;
+            }, 0);
+        }
+    }
+
+    function sideLeagueName(tr) {
+        const el = tr && tr.querySelector('td.lname');
+        return String((el && el.textContent) || '').replace(/\s+/g, '');
+    }
+
+    function sideLeagueIsBig4(name) {
+        return !!(name && BIG4_ALIAS[name]);
+    }
+
+    function sideLeagueIsFa(name) {
+        return !!(name && FA_ALIAS[name]);
+    }
+
+    function sideLeagueIsCup(name) {
+        if (!name || sideLeagueIsBig4(name) || sideLeagueIsFa(name)) return false;
+        if (CUP_ALIAS[name]) return true;
+        return name.indexOf('杯') >= 0 || name.indexOf('欧国联') >= 0;
+    }
+
+    function sideHadPair(tr) {
+        const spans = tr ? tr.querySelectorAll('div.hadOdds span.oddsItem') : [];
+        const home = spans[0] ? parseOdds(spans[0].textContent) : null;
+        const away = spans[2] ? parseOdds(spans[2].textContent) : null;
+        return {
+            home: home != null ? home : NaN,
+            away: away != null ? away : NaN,
+        };
+    }
+
+    function sideSpSortValue(tr, index) {
+        const pair = sideHadPair(tr);
+        const v = index === 0 ? pair.home : pair.away;
+        return Number.isFinite(v) && v > 0 ? v : Infinity;
+    }
+
+    function sideRememberOrder(tr, idx) {
+        if (!tr || tr.getAttribute('data-tm-ord') != null) return;
+        tr.setAttribute('data-tm-ord', String(idx));
+    }
+
+    function sideMarkAllOrders() {
+        document.querySelectorAll('#mainTbl tr.listTr').forEach(function (tr, i) {
+            sideRememberOrder(tr, i);
+        });
+    }
+
+    function sideRowSpPass(tr) {
+        if (sideSortIndex == null) return true;
+        const pair = sideHadPair(tr);
+        if (!Number.isFinite(pair.home) || !Number.isFinite(pair.away)) return false;
+        if (sideSortIndex === 0) return pair.home < pair.away;
+        if (sideSortIndex === 2) return pair.away < pair.home;
+        return true;
+    }
+
+    function sideLgCatalog() {
+        const rows = document.querySelectorAll('#mainTbl tr.listTr');
+        const seen = {};
+        const order = [];
+        rows.forEach(function (tr) {
+            const name = sideLeagueName(tr);
+            if (!name || seen[name]) return;
+            seen[name] = 1;
+            order.push(name);
+        });
+        const big4 = [];
+        const fa = [];
+        const leagues = [];
+        const cups = [];
+        BIG4_ORDER.forEach(function (name) {
+            if (seen[name]) big4.push(name);
+        });
+        if (seen['法甲']) fa.push('法甲');
+        order.forEach(function (name) {
+            if (sideLeagueIsBig4(name)) {
+                if (big4.indexOf(name) < 0) big4.push(name);
+            } else if (sideLeagueIsFa(name)) {
+                if (fa.indexOf(name) < 0) fa.push(name);
+            } else if (sideLeagueIsCup(name)) {
+                cups.push(name);
+            } else {
+                leagues.push(name);
+            }
+        });
+        return {
+            big4: big4,
+            fa: fa,
+            leagues: leagues,
+            cups: cups,
+            key: big4.concat(fa, leagues, cups).join('\n'),
+        };
+    }
+
+    function sideLgMembers(label) {
+        const cat = sideLgCatalog();
+        if (label === '四大联赛') return cat.big4;
+        if (label === '法甲') return cat.fa;
+        if (label === '其他联赛') return cat.leagues;
+        if (label === '杯赛') return cat.cups;
+        return [];
+    }
+
+    function sideLgIsGroup(value) {
+        return LG_GROUP_LABELS.indexOf(value) >= 0;
+    }
+
+    function sideLgExpand(list) {
+        const out = [];
+        const seen = {};
+        list.forEach(function (value) {
+            const items = sideLgIsGroup(value) ? sideLgMembers(value) : [value];
+            items.forEach(function (name) {
+                if (!name || seen[name]) return;
+                seen[name] = 1;
+                out.push(name);
+            });
+        });
+        return out;
+    }
+
+    function sideLgCollapse(list) {
+        let next = list.slice();
+        LG_GROUP_LABELS.forEach(function (label) {
+            const members = sideLgMembers(label);
+            if (!members.length) return;
+            const all = members.every(function (name) {
+                return next.indexOf(name) >= 0;
+            });
+            if (!all) return;
+            next = next.filter(function (value) {
+                return members.indexOf(value) < 0;
+            });
+            next.push(label);
+        });
+        return next;
+    }
+
+    function sideLgSet(list) {
+        Object.keys(sideLgSelected).forEach(function (k) {
+            delete sideLgSelected[k];
+        });
+        list.forEach(function (name) {
+            if (name) sideLgSelected[name] = 1;
+        });
+    }
+
+    function sideLgGroupIsOn(label) {
+        if (sideLgSelected[label]) return true;
+        const members = sideLgMembers(label);
+        if (!members.length) return false;
+        const expanded = sideLgExpand(Object.keys(sideLgSelected));
+        return members.every(function (name) {
+            return expanded.indexOf(name) >= 0;
+        });
+    }
+
+    function sideLgChipIsOn(name) {
+        return sideLgExpand(Object.keys(sideLgSelected)).indexOf(name) >= 0;
+    }
+
+    function sideRowLeaguePass(tr) {
+        const keys = Object.keys(sideLgSelected);
+        if (!keys.length) return true;
+        const name = sideLeagueName(tr);
+        if (!name) return false;
+        return sideLgExpand(keys).indexOf(name) >= 0;
+    }
+
+    function sideRowShouldShow(tr) {
+        const singleCb = document.getElementById('singlePass');
+        if (singleCb && singleCb.checked && !isRowSingleMatch(tr)) return false;
+        if (!sideRowLeaguePass(tr)) return false;
+        if (!sideRowSpPass(tr)) return false;
+        return true;
+    }
+
+    function sideSyncDateHeaders() {
+        const rows = document.querySelectorAll('#mainTbl tr.listTr');
+        document.querySelectorAll('#mainTbl td.bDateTd').forEach(function (td) {
+            const bIndex = td.getAttribute('bIndex');
+            const headerTr = td.parentElement;
+            if (!headerTr) return;
+            let any = false;
+            let count = 0;
+            rows.forEach(function (row) {
+                if (row.getAttribute('bIndex') !== bIndex) return;
+                if (row.classList.contains('tm-spf-tool-hide')) return;
+                if (row.style.display === 'none') return;
+                any = true;
+                count++;
+            });
+            headerTr.style.display = any ? '' : 'none';
+            const label = td.querySelector('label');
+            if (label) label.textContent = String(count);
+        });
+    }
+
+    function applySideToolFilters() {
+        sideMarkAllOrders();
+        withSideDomBusy(function () {
+            document.querySelectorAll('#mainTbl tr.listTr').forEach(function (tr) {
+                tr.classList.toggle('tm-spf-tool-hide', !sideRowShouldShow(tr));
+            });
+            sideSyncDateHeaders();
+        });
+        refreshSideLgButton();
+        placeSideTools();
+    }
+
+    function sortSideBoardBySp(index) {
+        const table = document.getElementById('mainTbl');
+        if (!table) return;
+        sideMarkAllOrders();
+        withSideDomBusy(function () {
+            const headers = Array.prototype.slice.call(table.querySelectorAll('td.bDateTd'));
+            const groups = {};
+            document.querySelectorAll('#mainTbl tr.listTr').forEach(function (tr) {
+                const key = tr.getAttribute('bIndex') || '_';
+                if (!groups[key]) groups[key] = [];
+                groups[key].push(tr);
+            });
+            headers.forEach(function (td) {
+                const key = td.getAttribute('bIndex') || '_';
+                const list = groups[key] || [];
+                list.sort(function (a, b) {
+                    const av = sideSpSortValue(a, index);
+                    const bv = sideSpSortValue(b, index);
+                    if (av !== bv) return av - bv;
+                    const ao = parseInt(a.getAttribute('data-tm-ord') || '0', 10);
+                    const bo = parseInt(b.getAttribute('data-tm-ord') || '0', 10);
+                    return ao - bo;
+                });
+                let anchor = td.parentElement;
+                list.forEach(function (tr) {
+                    if (!anchor || !anchor.parentNode) return;
+                    anchor.parentNode.insertBefore(tr, anchor.nextSibling);
+                    anchor = tr;
+                });
+            });
+        });
+    }
+
+    function restoreSideBoardOrder() {
+        const table = document.getElementById('mainTbl');
+        if (!table) return;
+        withSideDomBusy(function () {
+            const headers = Array.prototype.slice.call(table.querySelectorAll('td.bDateTd'));
+            const groups = {};
+            document.querySelectorAll('#mainTbl tr.listTr').forEach(function (tr) {
+                const key = tr.getAttribute('bIndex') || '_';
+                if (!groups[key]) groups[key] = [];
+                groups[key].push(tr);
+            });
+            headers.forEach(function (td) {
+                const key = td.getAttribute('bIndex') || '_';
+                const list = (groups[key] || []).slice().sort(function (a, b) {
+                    const ao = parseInt(a.getAttribute('data-tm-ord') || '0', 10);
+                    const bo = parseInt(b.getAttribute('data-tm-ord') || '0', 10);
+                    return ao - bo;
+                });
+                let anchor = td.parentElement;
+                list.forEach(function (tr) {
+                    if (!anchor || !anchor.parentNode) return;
+                    anchor.parentNode.insertBefore(tr, anchor.nextSibling);
+                    anchor = tr;
+                });
+            });
+        });
+    }
+
+    function setSideSort(index) {
+        const box = document.getElementById(SIDE_TOOLS_ID);
+        if (!box) return;
+        const buttons = box.querySelectorAll('button[data-sort]');
+        if (sideSortIndex === index) {
+            sideSortIndex = null;
+            buttons.forEach(function (btn) {
+                btn.classList.remove('tm-on');
+            });
+            restoreSideBoardOrder();
+            applySideToolFilters();
+            return;
+        }
+        sideSortIndex = index;
+        buttons.forEach(function (btn) {
+            btn.classList.toggle('tm-on', parseInt(btn.getAttribute('data-sort'), 10) === index);
+        });
+        sortSideBoardBySp(index);
+        applySideToolFilters();
+    }
+
+    function chooseSideLg(name, exclusive) {
+        if (!name) return;
+        let next = sideLgExpand(Object.keys(sideLgSelected));
+        if (exclusive) {
+            next = next.length === 1 && next[0] === name ? [] : [name];
+        } else if (next.indexOf(name) >= 0) {
+            next = next.filter(function (value) {
+                return value !== name;
+            });
+        } else {
+            next.push(name);
+        }
+        sideLgSet(sideLgCollapse(next));
+        applySideToolFilters();
+    }
+
+    function chooseSideLgGroup(label, exclusive) {
+        if (!label) return;
+        const members = sideLgMembers(label);
+        let next = sideLgExpand(Object.keys(sideLgSelected));
+        if (exclusive) {
+            next = sideLgGroupIsOn(label)
+                ? next.filter(function (value) {
+                      return members.indexOf(value) < 0;
+                  })
+                : members.slice();
+        } else if (sideLgGroupIsOn(label)) {
+            next = next.filter(function (value) {
+                return members.indexOf(value) < 0;
+            });
+        } else {
+            members.forEach(function (name) {
+                if (next.indexOf(name) < 0) next.push(name);
+            });
+        }
+        sideLgSet(sideLgCollapse(next));
+        applySideToolFilters();
+    }
+
+    function setSideLgOpen(on) {
+        sideLgOpen = !!on;
+        if (sideLgOpen) setSideStatsOpen(false);
+        const panel = document.getElementById(SIDE_LG_PANEL_ID);
+        if (panel) panel.classList.toggle('tm-open', sideLgOpen);
+        refreshSideLgButton();
+    }
+
+    function setSideStatsOpen(on) {
+        sideStatsOpen = !!on;
+        if (sideStatsOpen) setSideLgOpen(false);
+        const panel = document.getElementById(SIDE_STATS_PANEL_ID);
+        if (panel) panel.classList.toggle('tm-open', sideStatsOpen);
+        refreshSideLgButton();
+    }
+
+    function refreshSideLgButton() {
+        const btn = document.getElementById('tm-spf-lg-btn');
+        const n = Object.keys(sideLgSelected).length;
+        if (btn) {
+            btn.textContent = n ? '联赛快选(' + n + ')' : '联赛快选';
+            btn.classList.toggle('tm-on', sideLgOpen || sideStatsOpen || n > 0);
+        }
+        document.querySelectorAll('#' + SIDE_LG_PANEL_ID + ' button[data-lg-group]').forEach(function (el) {
+            el.classList.toggle('tm-on', sideLgGroupIsOn(el.getAttribute('data-lg-group')));
+        });
+        document.querySelectorAll('#' + SIDE_LG_PANEL_ID + ' button[data-lg]').forEach(function (el) {
+            el.classList.toggle('tm-on', sideLgChipIsOn(el.getAttribute('data-lg')));
+        });
+    }
+
+    function appendSideLgGroup(box, label, names) {
+        if (!names.length) return;
+        const group = document.createElement('div');
+        group.className = 'tm-lg-group';
+        const head = document.createElement('button');
+        head.type = 'button';
+        head.className = 'tm-lg-head';
+        head.setAttribute('data-lg-group', label);
+        head.textContent = label;
+        head.title = '左击选中或取消整组；右击只留本组 / 再右击取消';
+        group.appendChild(head);
+        const chips = document.createElement('div');
+        chips.className = 'tm-lg-chips';
+        names.forEach(function (name) {
+            const chip = document.createElement('button');
+            chip.type = 'button';
+            chip.setAttribute('data-lg', name);
+            chip.textContent = name;
+            chip.title = '左击多选，右击只留此项';
+            chips.appendChild(chip);
+        });
+        group.appendChild(chips);
+        box.appendChild(group);
+    }
+
+    function refreshSideLgChips() {
+        const box = document.getElementById(SIDE_LG_PANEL_ID);
+        if (!box) return;
+        const cat = sideLgCatalog();
+        if (cat.key === sideLgNamesKey) {
+            refreshSideLgButton();
+            return;
+        }
+        sideLgNamesKey = cat.key;
+        const opened = box.classList.contains('tm-open');
+        box.textContent = '';
+        const title = document.createElement('div');
+        title.className = 'tm-lg-title';
+        title.textContent = '左击多选，右击只留一项；按钮右击看分区统计';
+        box.appendChild(title);
+        appendSideLgGroup(box, '四大联赛', cat.big4);
+        appendSideLgGroup(box, '法甲', cat.fa);
+        appendSideLgGroup(box, '其他联赛', cat.leagues);
+        appendSideLgGroup(box, '杯赛', cat.cups);
+        if (opened) box.classList.add('tm-open');
+        refreshSideLgButton();
+    }
+
+    function parseMatchNumDate(raw) {
+        const s = String(raw || '').replace(/\D/g, '');
+        if (s.length === 6) {
+            return '20' + s.slice(0, 2) + '-' + s.slice(2, 4) + '-' + s.slice(4, 6);
+        }
+        if (s.length === 8) {
+            return s.slice(0, 4) + '-' + s.slice(4, 6) + '-' + s.slice(6, 8);
+        }
+        return '';
+    }
+
+    function weekdayLabelFromDate(iso) {
+        const m = String(iso || '').match(/(\d{4})-(\d{2})-(\d{2})/);
+        if (!m) return '';
+        const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+        if (isNaN(d.getTime())) return '';
+        return ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][d.getDay()] || '';
+    }
+
+    function sideDayMeta(tr) {
+        const matchNumDate = tr.getAttribute('matchNumDate') || '';
+        let iso = parseMatchNumDate(matchNumDate);
+        let week = '';
+        const bIndex = tr.getAttribute('bIndex');
+        if (bIndex) {
+            const td = document.querySelector('#mainTbl td.bDateTd[bIndex="' + bIndex + '"]');
+            if (td) {
+                const text = String(td.textContent || '').replace(/\s+/g, ' ');
+                const wm = text.match(/(周[一二三四五六日天])/);
+                const dm = text.match(/(\d{4}-\d{2}-\d{2})/);
+                if (wm) week = wm[1] === '周天' ? '周日' : wm[1];
+                if (dm) iso = dm[1];
+            }
+        }
+        if (!iso) iso = spfResolveMatchDate(tr) || matchNumDate || '未知';
+        if (!week) week = weekdayLabelFromDate(iso) || '赛事';
+        return {
+            key: matchNumDate || iso,
+            label: week + ' · ' + iso,
+            order: matchNumDate || iso,
+        };
+    }
+
+    function buildSideStatsModel() {
+        const map = {};
+        const order = [];
+        document.querySelectorAll('#mainTbl tr.listTr').forEach(function (tr) {
+            const day = sideDayMeta(tr);
+            if (!map[day.key]) {
+                map[day.key] = {
+                    label: day.label,
+                    order: day.order,
+                    single: 0,
+                    big4: 0,
+                    fa: 0,
+                    other: 0,
+                    total: 0,
+                };
+                order.push(day.key);
+            }
+            const bucket = map[day.key];
+            bucket.total++;
+            if (isRowSingleMatch(tr)) bucket.single++;
+            const lg = sideLeagueName(tr);
+            if (sideLeagueIsBig4(lg)) bucket.big4++;
+            else if (sideLeagueIsFa(lg)) bucket.fa++;
+            else bucket.other++;
+        });
+        order.sort(function (a, b) {
+            return String(map[a].order).localeCompare(String(map[b].order));
+        });
+        return order.map(function (key) {
+            return map[key];
+        });
+    }
+
+    function appendStatsStackBar(parent, day) {
+        const big4 = day.big4 || 0;
+        const fa = day.fa || 0;
+        const small = day.other || 0;
+        const sum = big4 + fa + small;
+        const bar = document.createElement('div');
+        bar.className = 'tm-stats-bar';
+        bar.title = '四大 ' + big4 + ' / 法甲 ' + fa + ' / 小联赛 ' + small;
+        if (sum <= 0) {
+            parent.appendChild(bar);
+            return;
+        }
+        [
+            { cls: 'tm-big4', n: big4, label: '四大' },
+            { cls: 'tm-fa', n: fa, label: '法甲' },
+            { cls: 'tm-small', n: small, label: '小联赛' },
+        ].forEach(function (seg) {
+            if (!seg.n) return;
+            const span = document.createElement('span');
+            span.className = seg.cls;
+            span.style.width = ((seg.n / sum) * 100).toFixed(2) + '%';
+            span.title = seg.label + ' ' + seg.n;
+            bar.appendChild(span);
+        });
+        parent.appendChild(bar);
+        const legend = document.createElement('div');
+        legend.className = 'tm-stats-legend';
+        legend.innerHTML =
+            '<span><i class="tm-big4"></i>四大</span>' +
+            '<span><i class="tm-fa"></i>法甲</span>' +
+            '<span><i class="tm-small"></i>小联赛</span>';
+        parent.appendChild(legend);
+    }
+
+    function fillStatsBox(box, days, titleText) {
+        if (!box) return;
+        box.textContent = '';
+        const title = document.createElement('div');
+        title.className = 'tm-stats-title';
+        title.textContent = titleText || '按止售日分区统计';
+        box.appendChild(title);
+        if (!days.length) {
+            const empty = document.createElement('div');
+            empty.className = 'tm-stats-day-b';
+            empty.textContent = '暂无赛事';
+            box.appendChild(empty);
+            return;
+        }
+        days.forEach(function (day) {
+            const block = document.createElement('div');
+            block.className = 'tm-stats-day';
+            const h = document.createElement('div');
+            h.className = 'tm-stats-day-h';
+            h.textContent = day.label;
+            const b = document.createElement('div');
+            b.className = 'tm-stats-day-b';
+            b.innerHTML =
+                '单关 <b>' + day.single + '</b><br>' +
+                '四大 <b>' + day.big4 + '</b>　法甲 <b>' + day.fa + '</b><br>' +
+                '小联赛 <b>' + day.other + '</b>';
+            block.appendChild(h);
+            block.appendChild(b);
+            appendStatsStackBar(block, day);
+            box.appendChild(block);
+        });
+    }
+
+    function refreshSideStatsPanel() {
+        const days = buildSideStatsModel();
+        fillStatsBox(document.getElementById(SIDE_STATS_PANEL_ID), days, '按止售日分区统计');
+        fillStatsBox(document.getElementById(LEFT_STATS_ID), days, '联赛统计');
+    }
+
+    function placeSideTools() {
+        const table = document.getElementById('mainTbl') || document.querySelector('.wrap');
+        if (!table) return;
+        const rect = table.getBoundingClientRect();
+        const pinTop = 88;
+        let top = rect.top;
+        if (top < pinTop) top = pinTop;
+
+        const box = document.getElementById(SIDE_TOOLS_ID);
+        if (box) {
+            const w = box.offsetWidth || 0;
+            let left = rect.right + 8;
+            if (left + w > window.innerWidth - 48) {
+                left = Math.max(8, window.innerWidth - w - 48);
+            }
+            box.style.left = Math.round(left) + 'px';
+            box.style.top = Math.round(top) + 'px';
+            box.style.right = 'auto';
+        }
+
+        const leftBox = document.getElementById(LEFT_STATS_ID);
+        if (leftBox) {
+            const preferW = 176;
+            const gap = 8;
+            const avail = rect.left - gap - 8;
+            if (avail < 120) {
+                leftBox.style.display = 'none';
+            } else {
+                const w = Math.min(preferW, Math.max(132, avail));
+                leftBox.style.display = 'block';
+                leftBox.style.width = Math.round(w) + 'px';
+                leftBox.style.left = Math.round(Math.max(8, rect.left - w - gap)) + 'px';
+                leftBox.style.top = Math.round(top) + 'px';
+                leftBox.style.right = 'auto';
+            }
+        }
+    }
+
+    function ensureLeftStats() {
+        injectChromeStyle();
+        const host = document.body || document.documentElement;
+        if (!host || !document.getElementById('mainTbl')) return;
+        if (!document.getElementById(LEFT_STATS_ID)) {
+            const leftBox = document.createElement('div');
+            leftBox.id = LEFT_STATS_ID;
+            leftBox.title = '按止售日分区：单关 / 四大·法甲 / 小联赛（含堆叠条）';
+            host.appendChild(leftBox);
+        }
+        refreshSideStatsPanel();
+        placeSideTools();
+    }
+
+    function ensureSideTools() {
+        injectChromeStyle();
+        ensureLeftStats();
+        if (document.getElementById(SIDE_TOOLS_ID)) {
+            refreshSideLgChips();
+            if (sideSortIndex != null) sortSideBoardBySp(sideSortIndex);
+            applySideToolFilters();
+            placeSideTools();
+            return;
+        }
+        if (!document.getElementById('mainTbl')) return;
+        const host = document.body || document.documentElement;
+        if (!host) return;
+
+        const box = document.createElement('div');
+        box.id = SIDE_TOOLS_ID;
+
+        [
+            { index: 0, text: '主场首赔', title: '按主胜升序；只留主胜低于客胜的场次' },
+            { index: 2, text: '客场首赔', title: '按客胜升序；只留客胜低于主胜的场次' },
+        ].forEach(function (spec) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.setAttribute('data-sort', String(spec.index));
+            btn.textContent = spec.text;
+            btn.title = spec.title;
+            btn.addEventListener('click', function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                setSideSort(spec.index);
+            });
+            box.appendChild(btn);
+        });
+
+        const lgWrap = document.createElement('div');
+        lgWrap.id = 'tm-spf-lg-wrap';
+        const lgBtn = document.createElement('button');
+        lgBtn.type = 'button';
+        lgBtn.id = 'tm-spf-lg-btn';
+        lgBtn.textContent = '联赛快选';
+        lgBtn.title = '左击打开联赛筛选；右击查看止售日分区统计';
+        lgBtn.addEventListener('click', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            setSideLgOpen(!sideLgOpen);
+            if (sideLgOpen) refreshSideLgChips();
+        });
+        lgBtn.addEventListener('contextmenu', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            refreshSideStatsPanel();
+            setSideStatsOpen(!sideStatsOpen);
+        });
+        const lgPanel = document.createElement('div');
+        lgPanel.id = SIDE_LG_PANEL_ID;
+        const statsPanel = document.createElement('div');
+        statsPanel.id = SIDE_STATS_PANEL_ID;
+        lgWrap.appendChild(lgBtn);
+        lgWrap.appendChild(lgPanel);
+        lgWrap.appendChild(statsPanel);
+
+        box.appendChild(lgWrap);
+        host.appendChild(box);
+
+        if (!sideToolsBound) {
+            sideToolsBound = true;
+            document.addEventListener(
+                'click',
+                function (e) {
+                    const t = e.target;
+                    if (!t || !t.closest) return;
+                    const group = t.closest('#' + SIDE_LG_PANEL_ID + ' button[data-lg-group]');
+                    if (group) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        chooseSideLgGroup(group.getAttribute('data-lg-group') || '', false);
+                        return;
+                    }
+                    const chip = t.closest('#' + SIDE_LG_PANEL_ID + ' button[data-lg]');
+                    if (chip) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        chooseSideLg(chip.getAttribute('data-lg') || '', false);
+                        return;
+                    }
+                    if (!t.closest('#' + SIDE_TOOLS_ID)) {
+                        if (sideLgOpen) setSideLgOpen(false);
+                        if (sideStatsOpen) setSideStatsOpen(false);
+                    }
+                },
+                true
+            );
+            document.addEventListener(
+                'contextmenu',
+                function (e) {
+                    const t = e.target;
+                    if (!t || !t.closest) return;
+                    const group = t.closest('#' + SIDE_LG_PANEL_ID + ' button[data-lg-group]');
+                    if (group) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        chooseSideLgGroup(group.getAttribute('data-lg-group') || '', true);
+                        return;
+                    }
+                    const chip = t.closest('#' + SIDE_LG_PANEL_ID + ' button[data-lg]');
+                    if (chip) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        chooseSideLg(chip.getAttribute('data-lg') || '', true);
+                    }
+                },
+                true
+            );
+            window.addEventListener('scroll', placeSideTools, true);
+            window.addEventListener('resize', placeSideTools);
+        }
+
+        refreshSideLgChips();
+        applySideToolFilters();
+        refreshSideStatsPanel();
+        placeSideTools();
+    }
+
     function initMagneticRefreshFab() {
         injectChromeStyle();
         if (document.getElementById(FAB_ID)) return;
@@ -1251,6 +2209,7 @@
             initSpfSelectionPersist();
         }
         observeTable();
+        ensureSideTools();
         scheduleProcess();
     }
 
@@ -1266,7 +2225,7 @@
     const SPF_CALC_STYLE_ID = 'tm-spf-plan-calc-style';
     const SPF_CALC_MODAL_ID = 'tm-spf-plan-calc-modal';
     const SPF_SEL_STORAGE_KEY = 'tm-sporttery-spf-sels-v1';
-    const SCRIPT_VERSION = '1.11.0';
+    const SCRIPT_VERSION = '1.12.2';
     const UNIT_YUAN = 2; // 竞彩：1倍 = 2元
     const ROLE_AVG = 'avg';
     const ROLE_BE = 'breakeven';
