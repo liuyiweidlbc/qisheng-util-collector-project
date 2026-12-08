@@ -1,16 +1,18 @@
 // ==UserScript==
 // @name         Vzhan Livescores Debug
 // @namespace    https://www.vzhan310.com/
-// @version      2.3.14
-// @description  V站：五大联赛、英冠德乙荷甲澳超日职法乙、瑞典/挪威/芬兰/韩K、欧冠欧联欧协 + 上传 + 其他联赛
+// @version      2.3.15
+// @description  V站：五大联赛、英冠德乙荷甲澳超日职法乙、瑞典/挪威/芬兰/韩K、欧冠欧联欧协 + 竞彩页 + 上传 + 其他联赛
 // @match        https://www.vzhan310.com/current
 // @match        https://www.vzhan310.com/current/
 // @match        https://www.vzhan310.com/current*
 // @match        https://www.vzhan310.com/finish*
 // @match        https://www.vzhan310.com/future*
+// @match        https://www.vzhan310.com/lottery*
 // @match        http://www.vzhan310.com/current*
 // @match        http://www.vzhan310.com/finish*
 // @match        http://www.vzhan310.com/future*
+// @match        http://www.vzhan310.com/lottery*
 // @run-at       document-idle
 // @grant        GM_xmlhttpRequest
 // ==/UserScript==
@@ -20,7 +22,7 @@
 
   const LOG_PREFIX = '[Vzhan Livescores]';
   const PANEL_ID = 'vz-livescores-debug-panel';
-  const SCRIPT_VER = '2.3.14';
+  const SCRIPT_VER = '2.3.15';
   const EXTRA_LEAGUE_CFG_KEY = 'vz-livescores-extra-leagues';
   const WHITELIST_LEAGUE_CFG_KEY = 'vz-livescores-deselected-whitelist';
   const LEAGUE_BAR_EXPANDED_KEY = 'vz-livescores-league-bar-expanded';
@@ -44,8 +46,10 @@
   const LEGACY_UPLOAD_URL_RE = /\/api\/match-id-mapping\/ext\/batch-upsert$/;
 
   let matchInfoCache = '';
-  /** /finish、/future 接口 JSON 解析出的比赛行 */
+  /** /finish、/future、/lottery 接口 JSON 解析出的比赛行 */
   let apiFollowRows = [];
+  /** 竞彩页 tournament_id → 联赛中文名 */
+  const lotteryTournamentMap = {};
   const MATCH_LIST_ROOT_SEL =
     '.currentlist, .finishlist, .futurelist, .endlist, .footMatchList, #nuxtMain';
   /** 各国「X超」简称（非英超）；避免 tourId 错绑到英超 */
@@ -1058,7 +1062,7 @@
 
   function isScheduledStatus(status) {
     const st = String(status || '').trim();
-    if (!st) return /\/future(?:\/|$|\?)/i.test(location.pathname);
+    if (!st) return /\/(?:future|lottery)(?:\/|$|\?)/i.test(location.pathname);
     return /未开赛|未开始|未踢|vs|赛程|推迟|待定|^-$|^—$/i.test(st);
   }
 
@@ -1199,10 +1203,93 @@
     return null;
   }
 
+  /** SSR：/lottery 使用 originMatchList + originTournamentList */
+  function getSsrLotteryBlock() {
+    try {
+      const data = window.__NUXT__?.data;
+      if (!Array.isArray(data)) return null;
+      for (const block of data) {
+        if (Array.isArray(block?.originMatchList) && block.originMatchList.length) return block;
+      }
+    } catch {
+      /* ignore */
+    }
+    return null;
+  }
+
+  function rememberLotteryTournaments(list) {
+    if (!Array.isArray(list)) return;
+    for (const t of list) {
+      const id = String(t?.tournament_id ?? '').trim();
+      const name = String(t?.tournament_name ?? '').trim();
+      if (id && name) lotteryTournamentMap[id] = name;
+    }
+  }
+
+  function enrichLotteryMatchObject(m) {
+    if (!m || typeof m !== 'object') return m;
+    const tid = String(m.tournament_id ?? '').trim();
+    const mapped = tid ? lotteryTournamentMap[tid] : '';
+    if (!mapped) return m;
+    return {
+      ...m,
+      tournament_name_cn: m.tournament_name_cn || mapped,
+      tournament_name: m.tournament_name || mapped,
+    };
+  }
+
+  function rowsFromOriginMatchList(list, tournamentList) {
+    if (!Array.isArray(list) || !list.length) return [];
+    rememberLotteryTournaments(tournamentList);
+    const rows = [];
+    const seen = new Set();
+    for (const raw of list) {
+      const r = rowFromApiMatch(enrichLotteryMatchObject(raw));
+      if (!r || seen.has(r.matchId)) continue;
+      seen.add(r.matchId);
+      rows.push(r);
+    }
+    return rows;
+  }
+
+  function collectOriginMatchListRows() {
+    const out = [];
+    const seen = new Set();
+    const add = (rows) => {
+      for (const r of rows || []) {
+        if (!r?.matchId || seen.has(r.matchId)) continue;
+        seen.add(r.matchId);
+        out.push(r);
+      }
+    };
+
+    const ssr = getSsrLotteryBlock();
+    if (ssr) add(rowsFromOriginMatchList(ssr.originMatchList, ssr.originTournamentList));
+
+    try {
+      const ml = window.__NUXT__?.state?.matchList;
+      if (ml) {
+        for (const key of ['lottery', 'FootballLottey']) {
+          const branch = ml[key];
+          if (!branch) continue;
+          rememberLotteryTournaments(branch.originTournamentList || branch.tournamentList);
+          const list = branch.originMatchList || branch.originList;
+          if (Array.isArray(list) && list.length) {
+            add(rowsFromOriginMatchList(list, branch.originTournamentList || branch.tournamentList));
+          }
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+    return out;
+  }
+
   function getMatchListBranchKeys() {
     const kind = getPageListKind();
     if (kind === 'finish') return ['Follow', 'end'];
     if (kind === 'future') return ['future', 'Follow'];
+    if (kind === 'lottery') return ['lottery', 'FootballLottey', 'future', 'Follow'];
     return ['current'];
   }
 
@@ -1274,7 +1361,7 @@
     const rows = [];
     const seen = new Set();
     const add = (m) => {
-      const r = rowFromApiMatch(m);
+      const r = rowFromApiMatch(enrichLotteryMatchObject(m));
       if (!r || seen.has(r.matchId)) return;
       seen.add(r.matchId);
       rows.push(r);
@@ -2034,7 +2121,8 @@
     const fromInfo = matchInfo ? parseMatchInfoToRows(matchInfo, getTournamentInfoRaw()) : [];
     const kind = getPageListKind();
     const fromApi = kind !== 'current' && apiFollowRows?.length ? apiFollowRows : [];
-    return dedupeRows([...fromInfo, ...fromApi]);
+    const fromLottery = kind === 'lottery' ? collectOriginMatchListRows() : [];
+    return dedupeRows([...fromInfo, ...fromApi, ...fromLottery]);
   }
 
   function parseFromNuxt() {
@@ -2095,6 +2183,7 @@
 
   function getPageListKind() {
     const path = location.pathname || '';
+    if (/\/lottery(?:\/|$|\?)/i.test(path)) return 'lottery';
     if (/\/future(?:\/|$|\?)/i.test(path)) return 'future';
     if (/\/finish(?:\/|$|\?)/i.test(path)) return 'finish';
     if (/\/current(?:\/|$|\?)/i.test(path)) return 'current';
@@ -2103,6 +2192,15 @@
 
   function getPageListSelectors() {
     const kind = getPageListKind();
+    if (kind === 'lottery') {
+      return [
+        '.lottery .footMatchList',
+        '#nuxtMain .lottery .footMatchList',
+        '.lottery',
+        '.footMatchList',
+        '#nuxtMain .footMatchList',
+      ];
+    }
     if (kind === 'future') {
       return ['.futurelist', '#nuxtMain .futurelist', '[class*="futurelist"]'];
     }
@@ -2160,6 +2258,13 @@
   function collectMatchItems() {
     const kind = getPageListKind();
 
+    if (kind === 'lottery') {
+      for (const sel of ['.lottery .footMatchList', '.footMatchList', '#nuxtMain .footMatchList']) {
+        const any = [...document.querySelectorAll(`${sel} .matchItem`)];
+        if (any.length) return pickMatchItemNodes(any);
+      }
+    }
+
     if (kind === 'finish') {
       const finishItems = [
         ...document.querySelectorAll('.finishs .channel.other .matchItem, .finishs .matchItem'),
@@ -2192,8 +2297,10 @@
   function hasMatchDataSource() {
     if (matchInfoCache?.includes('^')) return true;
     if (getSsrOriginnData()?.match_info) return true;
+    if (getSsrLotteryBlock()?.originMatchList?.length) return true;
     if (apiFollowRows.length) return true;
     if (getVueMatchListPayload()?.match_info) return true;
+    if (collectOriginMatchListRows().length) return true;
     return false;
   }
 
@@ -2220,7 +2327,7 @@
     if (kind === 'finish') {
       return nuxtRows.filter((r) => !isLiveMatchRow(r));
     }
-    if (kind === 'future') {
+    if (kind === 'future' || kind === 'lottery') {
       return nuxtRows.filter((r) => {
         if (isLiveMatchRow(r)) return false;
         if (/\sFT$/i.test(r.kickoff || '') || /已完赛|完场|完赛/i.test(r.status || '')) {
@@ -3256,6 +3363,39 @@
         }
       }
 
+      if (
+        text.includes('originMatchList') &&
+        /^\s*[\[{]/.test(text.trim()) &&
+        text.length < 800000
+      ) {
+        try {
+          const root = JSON.parse(text);
+          const walkTour = (node, depth) => {
+            if (!node || depth > 10) return;
+            if (Array.isArray(node)) {
+              if (node.length && node[0]?.tournament_id && node[0]?.tournament_name) {
+                rememberLotteryTournaments(node);
+              }
+              node.forEach((item) => walkTour(item, depth + 1));
+              return;
+            }
+            if (typeof node === 'object') {
+              if (Array.isArray(node.originTournamentList)) rememberLotteryTournaments(node.originTournamentList);
+              if (Array.isArray(node.tournamentList)) rememberLotteryTournaments(node.tournamentList);
+              for (const k of Object.keys(node)) walkTour(node[k], depth + 1);
+            }
+          };
+          walkTour(root, 0);
+        } catch {
+          /* ignore */
+        }
+        const parsed = parseApiFollowResponse(text);
+        if (parsed.length) {
+          apiFollowRows = parsed;
+          scheduleParse(300);
+        }
+      }
+
       if (text.includes('match_info')) {
         const m = text.match(/"match_info"\s*:\s*"((?:\\.|[^"\\])+)"/);
         if (m?.[1]) rememberMatchInfo(m[1]);
@@ -3316,6 +3456,8 @@
     lastPathname = location.pathname || '';
     const ssr = getSsrOriginnData();
     if (ssr?.match_info) rememberMatchInfo(ssr.match_info);
+    const lotterySsr = getSsrLotteryBlock();
+    if (lotterySsr) rememberLotteryTournaments(lotterySsr.originTournamentList);
     ensurePanel();
     watchDom();
     watchDateControls();
