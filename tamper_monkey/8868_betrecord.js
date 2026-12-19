@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name 8868投注记录采集
 // @namespace http://tampermonkey.net/
-// @version 2026-11-06.1
+// @version 2026-12-19.1
 // @description 投注记录上传；sportEvents / inplay 左侧计划比赛列表
 // @author You
 // @include /^https:\/\/[\w-]*8868[\w-]*\.(app|com)\/history/
@@ -48,10 +48,13 @@
                 return String(url || '').includes('/product/cashout/setting');
             },
             buildPayload: function (response, responseUrl) {
-                return {
+                var payload = {
                     site_url: extractSiteApiBase(responseUrl),
                     app_url: window.location.origin
                 };
+                var checksum = currentRequestChecksum();
+                if (checksum) payload['x-checksum'] = checksum;
+                return payload;
             },
             buildDetail: function (response, responseUrl) {
                 var siteUrl = extractSiteApiBase(responseUrl);
@@ -61,6 +64,7 @@
                 }
                 lines.push({ label: 'site_url', value: siteUrl || '—' });
                 lines.push({ label: 'app_url', value: window.location.origin || '—' });
+                lines.push({ label: 'x-checksum', value: currentRequestChecksum() || '未捕获请求头 checksum' });
                 if (responseUrl) {
                     lines.push({ label: '接口URL', value: responseUrl });
                 }
@@ -83,7 +87,48 @@
     };
 
     var cachedData = {};
+    var lastRequestChecksum = '';
     var uploadState = createEmptyUploadState();
+
+    /** 请求头 x-checksum 为 Base64(hash|domain|device|ts|)；64 位 hex 不能给爬虫用 */
+    function isRequestHeaderChecksum(value) {
+        var text = String(value || '').trim();
+        if (!text || /^[a-f0-9]{64}$/i.test(text)) return false;
+        try {
+            return atob(text).indexOf('|') >= 0;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function rememberRequestChecksum(value) {
+        if (isRequestHeaderChecksum(value)) lastRequestChecksum = String(value).trim();
+    }
+
+    function currentRequestChecksum() {
+        return isRequestHeaderChecksum(lastRequestChecksum) ? lastRequestChecksum : '';
+    }
+
+    function rememberChecksumFromHeaders(headers) {
+        if (!headers) return;
+        if (typeof Headers !== 'undefined' && headers instanceof Headers) {
+            rememberRequestChecksum(headers.get('x-checksum'));
+            return;
+        }
+        if (Array.isArray(headers)) {
+            headers.forEach(function (pair) {
+                if (pair && String(pair[0] || '').toLowerCase() === 'x-checksum') {
+                    rememberRequestChecksum(pair[1]);
+                }
+            });
+            return;
+        }
+        if (typeof headers === 'object') {
+            Object.keys(headers).forEach(function (key) {
+                if (String(key).toLowerCase() === 'x-checksum') rememberRequestChecksum(headers[key]);
+            });
+        }
+    }
     var lastRouteIsHistory = null;
     var routeWatchReady = false;
     var panelCollapsed = !isHistoryPage();
@@ -1377,6 +1422,12 @@
         };
         wrappedOpen.__tm8868Open = true;
         XMLHttpRequest.prototype.open = wrappedOpen;
+
+        var originalSetHeader = XMLHttpRequest.prototype.setRequestHeader;
+        XMLHttpRequest.prototype.setRequestHeader = function (name, value) {
+            if (String(name || '').toLowerCase() === 'x-checksum') rememberRequestChecksum(value);
+            return originalSetHeader.apply(this, arguments);
+        };
 
         var originalSend = XMLHttpRequest.prototype.send;
         XMLHttpRequest.prototype.send = function () {

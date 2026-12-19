@@ -9614,6 +9614,33 @@ export function bootApp() {
           return out;
       }
   
+      /** 请求头 x-checksum 为 Base64(hash|domain|device|ts|)；64 位 hex 是页面配置值，不能给爬虫用 */
+      function isRequestHeaderChecksum(value) {
+          const text = String(value || '').trim();
+          if (!text || /^[a-f0-9]{64}$/i.test(text)) return false;
+          try {
+              const raw = atob(text);
+              return raw.indexOf('|') >= 0;
+          } catch (e) {
+              return false;
+          }
+      }
+  
+      function currentRequestChecksum() {
+          const value = htyApiState.headers && htyApiState.headers['x-checksum'];
+          return isRequestHeaderChecksum(value) ? String(value).trim() : '';
+      }
+  
+      function buildSiteUrlUploadPayload(apiBase) {
+          const payload = {
+              site_url: apiBase,
+              app_url: window.location.origin,
+          };
+          const checksum = currentRequestChecksum();
+          if (checksum) payload['x-checksum'] = checksum;
+          return payload;
+      }
+  
       /** 页面上下文 XHR/fetch 禁止设置 Referer/Origin，需剥离 */
       function buildPageContextRequestHeaders() {
           const out = Object.assign({}, buildPlatformRequestHeaders());
@@ -10285,10 +10312,7 @@ export function bootApp() {
           const apiBase = htyApiState.apiBase || '';
           if (apiBase) {
               try {
-                  await uploadReportData(REPORT_UPLOAD.site, {
-                      site_url: apiBase,
-                      app_url: window.location.origin,
-                  });
+                  await uploadReportData(REPORT_UPLOAD.site, buildSiteUrlUploadPayload(apiBase));
               } catch (e) {
                   console.warn('[hty-inplay] 上传站点URL失败', e);
               }

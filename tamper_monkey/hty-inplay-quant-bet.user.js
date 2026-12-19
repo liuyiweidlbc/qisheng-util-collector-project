@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HTY滚球量化投注
 // @namespace    https://smartodds.xyz/
-// @version      2.16.34
+// @version      2.16.35
 // @description  HTY滚球/即将开赛赛事页：策略赛事列表 + 自动下注 + 投注单关联策略 + 记录同步
 // @include      /^https:\/\/[\w-]*hty[\w-]*\.(app|com)\/sportEvents\/inplay\/football\/match\/\d+(\?|#|$)/
 // @include      /^https:\/\/[\w-]*hty[\w-]*\.(app|com)\/sportEvents\/incoming\/football\/match\/\d+(\?|#|$)/
@@ -228,7 +228,7 @@
 /* === bundled app (esbuild) === */
 (() => {
   // src/config.js
-  var SCRIPT_VERSION = "2.16.34";
+  var SCRIPT_VERSION = "2.16.35";
 
   // src/storage-keys.js
   var KEYS = {
@@ -9226,6 +9226,29 @@
       if (src["x-checksum"]) out["x-checksum"] = src["x-checksum"];
       return out;
     }
+    function isRequestHeaderChecksum(value) {
+      const text = String(value || "").trim();
+      if (!text || /^[a-f0-9]{64}$/i.test(text)) return false;
+      try {
+        const raw = atob(text);
+        return raw.indexOf("|") >= 0;
+      } catch (e) {
+        return false;
+      }
+    }
+    function currentRequestChecksum() {
+      const value = htyApiState.headers && htyApiState.headers["x-checksum"];
+      return isRequestHeaderChecksum(value) ? String(value).trim() : "";
+    }
+    function buildSiteUrlUploadPayload(apiBase) {
+      const payload = {
+        site_url: apiBase,
+        app_url: window.location.origin
+      };
+      const checksum = currentRequestChecksum();
+      if (checksum) payload["x-checksum"] = checksum;
+      return payload;
+    }
     function buildPageContextRequestHeaders() {
       const out = Object.assign({}, buildPlatformRequestHeaders());
       delete out.Referer;
@@ -9818,10 +9841,7 @@
       const apiBase = htyApiState.apiBase || "";
       if (apiBase) {
         try {
-          await uploadReportData(REPORT_UPLOAD.site, {
-            site_url: apiBase,
-            app_url: window.location.origin
-          });
+          await uploadReportData(REPORT_UPLOAD.site, buildSiteUrlUploadPayload(apiBase));
         } catch (e) {
           console.warn("[hty-inplay] \u4E0A\u4F20\u7AD9\u70B9URL\u5931\u8D25", e);
         }
@@ -11326,10 +11346,13 @@
           return String(url || "").includes("/product/cashout/setting");
         },
         buildPayload: function(response, responseUrl) {
-          return {
+          var payload = {
             site_url: extractSiteApiBase(responseUrl),
             app_url: window.location.origin
           };
+          var checksum = currentRequestChecksum();
+          if (checksum) payload["x-checksum"] = checksum;
+          return payload;
         },
         buildDetail: function(response, responseUrl) {
           var siteUrl = extractSiteApiBase(responseUrl);
@@ -11339,6 +11362,7 @@
           }
           lines.push({ label: "site_url", value: siteUrl || "\u2014" });
           lines.push({ label: "app_url", value: window.location.origin || "\u2014" });
+          lines.push({ label: "x-checksum", value: currentRequestChecksum() || "\u672A\u6355\u83B7\u8BF7\u6C42\u5934 checksum" });
           if (responseUrl) {
             lines.push({ label: "\u63A5\u53E3URL", value: responseUrl });
           }
@@ -11360,7 +11384,43 @@
       }
     };
     var cachedData = {};
+    var lastRequestChecksum = "";
     var uploadState = createEmptyUploadState();
+    function isRequestHeaderChecksum(value) {
+      var text = String(value || "").trim();
+      if (!text || /^[a-f0-9]{64}$/i.test(text)) return false;
+      try {
+        return atob(text).indexOf("|") >= 0;
+      } catch (e) {
+        return false;
+      }
+    }
+    function rememberRequestChecksum(value) {
+      if (isRequestHeaderChecksum(value)) lastRequestChecksum = String(value).trim();
+    }
+    function currentRequestChecksum() {
+      return isRequestHeaderChecksum(lastRequestChecksum) ? lastRequestChecksum : "";
+    }
+    function rememberChecksumFromHeaders(headers) {
+      if (!headers) return;
+      if (typeof Headers !== "undefined" && headers instanceof Headers) {
+        rememberRequestChecksum(headers.get("x-checksum"));
+        return;
+      }
+      if (Array.isArray(headers)) {
+        headers.forEach(function(pair) {
+          if (pair && String(pair[0] || "").toLowerCase() === "x-checksum") {
+            rememberRequestChecksum(pair[1]);
+          }
+        });
+        return;
+      }
+      if (typeof headers === "object") {
+        Object.keys(headers).forEach(function(key) {
+          if (String(key).toLowerCase() === "x-checksum") rememberRequestChecksum(headers[key]);
+        });
+      }
+    }
     var lastRouteIsHistory = null;
     var routeWatchReady = false;
     var panelCollapsed = !isHistoryPage();
@@ -12296,6 +12356,11 @@
       };
       wrappedOpen.__tm8868Open = true;
       win.XMLHttpRequest.prototype.open = wrappedOpen;
+      var originalSetHeader = win.XMLHttpRequest.prototype.setRequestHeader;
+      win.XMLHttpRequest.prototype.setRequestHeader = function(name, value) {
+        if (String(name || "").toLowerCase() === "x-checksum") rememberRequestChecksum(value);
+        return originalSetHeader.apply(this, arguments);
+      };
       var originalSend = win.XMLHttpRequest.prototype.send;
       win.XMLHttpRequest.prototype.send = function() {
         var self = this;
@@ -12311,6 +12376,11 @@
         var url = "";
         try {
           url = resolveAbsoluteUrl(typeof input === "string" ? input : input && input.url || "");
+        } catch (e) {
+        }
+        try {
+          rememberChecksumFromHeaders(init && init.headers);
+          if (input && typeof input === "object") rememberChecksumFromHeaders(input.headers);
         } catch (e) {
         }
         return originalFetch.apply(this, arguments).then(function(res) {
@@ -12338,7 +12408,9 @@
       window.addEventListener("message", function(e) {
         if (!e || e.source !== window || !e.data) return;
         if (e.data.source !== "hty-inplay-api-hook") return;
-        if (e.data.type !== "upload-capture" && e.data.type !== "orders-report") return;
+        if (e.data.type !== "upload-capture" && e.data.type !== "orders-report" && e.data.type !== "capture") return;
+        rememberChecksumFromHeaders(e.data.headers);
+        if (e.data.type === "capture") return;
         handleHookedUrl(e.data.url, e.data.text, e.data.url);
       });
     }

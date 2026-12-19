@@ -35,10 +35,13 @@ export function bootBetUploadPanel() {
                   return String(url || '').includes('/product/cashout/setting');
               },
               buildPayload: function (response, responseUrl) {
-                  return {
+                  var payload = {
                       site_url: extractSiteApiBase(responseUrl),
                       app_url: window.location.origin
                   };
+                  var checksum = currentRequestChecksum();
+                  if (checksum) payload['x-checksum'] = checksum;
+                  return payload;
               },
               buildDetail: function (response, responseUrl) {
                   var siteUrl = extractSiteApiBase(responseUrl);
@@ -48,6 +51,7 @@ export function bootBetUploadPanel() {
                   }
                   lines.push({ label: 'site_url', value: siteUrl || '—' });
                   lines.push({ label: 'app_url', value: window.location.origin || '—' });
+                  lines.push({ label: 'x-checksum', value: currentRequestChecksum() || '未捕获请求头 checksum' });
                   if (responseUrl) {
                       lines.push({ label: '接口URL', value: responseUrl });
                   }
@@ -70,7 +74,48 @@ export function bootBetUploadPanel() {
       };
   
       var cachedData = {};
+      var lastRequestChecksum = '';
       var uploadState = createEmptyUploadState();
+
+      /** 请求头 x-checksum 为 Base64(hash|domain|device|ts|)；64 位 hex 不能给爬虫用 */
+      function isRequestHeaderChecksum(value) {
+          var text = String(value || '').trim();
+          if (!text || /^[a-f0-9]{64}$/i.test(text)) return false;
+          try {
+              return atob(text).indexOf('|') >= 0;
+          } catch (e) {
+              return false;
+          }
+      }
+
+      function rememberRequestChecksum(value) {
+          if (isRequestHeaderChecksum(value)) lastRequestChecksum = String(value).trim();
+      }
+
+      function currentRequestChecksum() {
+          return isRequestHeaderChecksum(lastRequestChecksum) ? lastRequestChecksum : '';
+      }
+
+      function rememberChecksumFromHeaders(headers) {
+          if (!headers) return;
+          if (typeof Headers !== 'undefined' && headers instanceof Headers) {
+              rememberRequestChecksum(headers.get('x-checksum'));
+              return;
+          }
+          if (Array.isArray(headers)) {
+              headers.forEach(function (pair) {
+                  if (pair && String(pair[0] || '').toLowerCase() === 'x-checksum') {
+                      rememberRequestChecksum(pair[1]);
+                  }
+              });
+              return;
+          }
+          if (typeof headers === 'object') {
+              Object.keys(headers).forEach(function (key) {
+                  if (String(key).toLowerCase() === 'x-checksum') rememberRequestChecksum(headers[key]);
+              });
+          }
+      }
       var lastRouteIsHistory = null;
       var routeWatchReady = false;
       var panelCollapsed = !isHistoryPage();
@@ -1379,6 +1424,12 @@ export function bootBetUploadPanel() {
           wrappedOpen.__tm8868Open = true;
           win.XMLHttpRequest.prototype.open = wrappedOpen;
 
+          var originalSetHeader = win.XMLHttpRequest.prototype.setRequestHeader;
+          win.XMLHttpRequest.prototype.setRequestHeader = function (name, value) {
+              if (String(name || '').toLowerCase() === 'x-checksum') rememberRequestChecksum(value);
+              return originalSetHeader.apply(this, arguments);
+          };
+
           var originalSend = win.XMLHttpRequest.prototype.send;
           win.XMLHttpRequest.prototype.send = function () {
               var self = this;
@@ -1395,6 +1446,10 @@ export function bootBetUploadPanel() {
               var url = '';
               try {
                   url = resolveAbsoluteUrl(typeof input === 'string' ? input : (input && input.url) || '');
+              } catch (e) { /* ignore */ }
+              try {
+                  rememberChecksumFromHeaders(init && init.headers);
+                  if (input && typeof input === 'object') rememberChecksumFromHeaders(input.headers);
               } catch (e) { /* ignore */ }
               return originalFetch.apply(this, arguments).then(function (res) {
                   try {
@@ -1420,7 +1475,9 @@ export function bootBetUploadPanel() {
           window.addEventListener('message', function (e) {
               if (!e || e.source !== window || !e.data) return;
               if (e.data.source !== 'hty-inplay-api-hook') return;
-              if (e.data.type !== 'upload-capture' && e.data.type !== 'orders-report') return;
+              if (e.data.type !== 'upload-capture' && e.data.type !== 'orders-report' && e.data.type !== 'capture') return;
+              rememberChecksumFromHeaders(e.data.headers);
+              if (e.data.type === 'capture') return;
               handleHookedUrl(e.data.url, e.data.text, e.data.url);
           });
       }
