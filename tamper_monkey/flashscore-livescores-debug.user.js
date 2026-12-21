@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Flashscore Livescores Debug
 // @namespace    https://www.flashscore.com/
-// @version      2.3.6
+// @version      2.3.8
 // @description  Flashscore football: top-5 leagues, UCL/UEL/UECL, World Cup, Championship + upload + extra leagues
 // @match        https://www.flashscore.com/*
 // @match        http://www.flashscore.com/*
@@ -19,7 +19,7 @@
 
   const LOG_PREFIX = '[Flashscore Livescores]';
   const PANEL_ID = 'fs-livescores-debug-panel';
-  const SCRIPT_VER = '2.3.6';
+  const SCRIPT_VER = '2.3.8';
   const EXTRA_LEAGUE_CFG_KEY = 'fs-livescores-extra-leagues';
   const LEAGUE_BAR_EXPANDED_KEY = 'fs-livescores-league-bar-expanded';
   const LEAGUE_BAR_AUTO_COLLAPSE_N = 8;
@@ -426,6 +426,12 @@
       }
       installFeedHook();
 
+      /** Flashscore 2025+ uses event__homeParticipant / event__awayParticipant (not participant--home) */
+      const SEL_HOME_PART = '[class*="participant--home"], [class*="event__homeParticipant"]';
+      const SEL_AWAY_PART = '[class*="participant--away"], [class*="event__awayParticipant"]';
+      const SEL_SCORE_HOME = '[class*="score--home"]';
+      const SEL_SCORE_AWAY = '[class*="score--away"]';
+
       function slugTitle(s) {
         return String(s || '').split('-').filter(Boolean)
           .map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
@@ -490,6 +496,53 @@
         const m = String(label || '').match(/^(.+?)\\s+-\\s+(.+)$/);
         if (m) return { country: m[1].trim(), league: m[2].trim() };
         return { country: '', league: String(label || '').trim() };
+      }
+
+      function leagueAnchorIn(el) {
+        if (!el || !el.querySelector) return null;
+        const prefer =
+          el.querySelector('a.headerLeague__title[href]') ||
+          el.querySelector('a[class*="headerLeague"][href]');
+        if (prefer) {
+          const href = prefer.getAttribute('href') || '';
+          if (isLeagueHref(href)) return prefer;
+        }
+        const list = el.querySelectorAll('a[href]');
+        for (const a of list) {
+          const href = a.getAttribute('href') || '';
+          if (isLeagueHref(href)) return a;
+        }
+        return null;
+      }
+
+      function leagueFromAnchor(a) {
+        if (!a) return { country: '', league: '' };
+        const href = a.getAttribute('href') || '';
+        let L = leagueFromHref(href);
+        if (L.league) return L;
+        const label = (a.getAttribute('aria-label') || a.textContent || '').replace(/\\s+/g, ' ').trim();
+        const lf = leagueFromLabel(label);
+        return { country: lf.country || L.country, league: lf.league || label };
+      }
+
+      /** Nearest headerLeague section above this match row (box path has no anchor walk). */
+      function leagueFromBox(box, root) {
+        if (!box) return { country: '', league: '' };
+        let el = box;
+        while (el && root.contains(el)) {
+          let sib = el.previousElementSibling;
+          while (sib) {
+            if (sib.matches && sib.matches('[class*="headerLeague"]')) {
+              const L = leagueFromAnchor(leagueAnchorIn(sib));
+              if (L.league) return L;
+            }
+            const a = leagueAnchorIn(sib);
+            if (a) return leagueFromAnchor(a);
+            sib = sib.previousElementSibling;
+          }
+          el = el.parentElement;
+        }
+        return { country: '', league: '' };
       }
 
       const FS_STATUS_ONLY_RE = /^(finished|fin\\.?|live|half\\s*time|full\\s*time|delayed|postponed|cancelled|abandoned|break|awarded|walkover)$/i;
@@ -558,8 +611,8 @@
       }
 
       function boxHasScore(box) {
-        const hs = box.querySelector('[class*="participant--home"], [class*="score--home"]');
-        const as = box.querySelector('[class*="participant--away"], [class*="score--away"]');
+        const hs = box.querySelector(SEL_SCORE_HOME);
+        const as = box.querySelector(SEL_SCORE_AWAY);
         if (hs && as) {
           const h = hs.textContent.trim();
           const a = as.textContent.trim();
@@ -717,8 +770,8 @@
       }
 
       function readBox(box, root) {
-        const hs = box.querySelector('[class*="participant--home"], [class*="score--home"]');
-        const as = box.querySelector('[class*="participant--away"], [class*="score--away"]');
+        const hs = box.querySelector(SEL_SCORE_HOME);
+        const as = box.querySelector(SEL_SCORE_AWAY);
         let score = '';
         if (hs && as) {
           const h = hs.textContent.trim();
@@ -751,15 +804,24 @@
         // 1) event match boxes
         root.querySelectorAll('[class*="event__match"], [id^="g_"]').forEach(box => {
           if (box.closest('#${PANEL_ID}')) return;
-          const homeEl = box.querySelector('[class*="participant--home"]');
-          const awayEl = box.querySelector('[class*="participant--away"]');
+          const homeEl = box.querySelector(SEL_HOME_PART);
+          const awayEl = box.querySelector(SEL_AWAY_PART);
           const home = (homeEl?.textContent || '').trim();
           const away = (awayEl?.textContent || '').trim();
           if (!home || !away || home.length > 55 || away.length > 55) return;
           if (!isPlausibleTeamName(home) || !isPlausibleTeamName(away)) return;
           dbg.boxes++;
           const info = readBox(box, root);
-          rows.push({ country: league.country, league: league.league, home, away, score: info.score, kickoff: info.kickoff, link: info.link });
+          const lg = leagueFromBox(box, root);
+          rows.push({
+            country: lg.country,
+            league: lg.league,
+            home,
+            away,
+            score: info.score,
+            kickoff: info.kickoff,
+            link: info.link,
+          });
         });
 
         // 2) walk anchors in document order (aria-label has "Team - Team")
