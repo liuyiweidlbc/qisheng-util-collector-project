@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         500彩票网全面广告清理
 // @namespace    http://tampermonkey.net/
-// @version      1.9.218
+// @version      1.9.223
 // @run-at       document-start
 // @description  删除500彩票网分析页面中的特定广告图片行、轮播图和悬浮广告；数据分析(shuju)交战历史赛果条+盘路条、欧赔实时(相对初盘升降)、亚盘初盘/实时终盘、快捷筛选、主客相同两态(同联=home2仅本联赛；全联=home2全联赛；优先.zhu)、相同赛事再点恢复全部、复制盘口同切换、复制表格(当前可见行同格式)；联赛勾选后重填欧赔/备注/亚盘；点击勾选框旁文字等同点击勾选框；盘路堆叠段等高；近期战绩「同联赛」默认开启且保持10场+左侧赛果序列；主客场块置顶、近期战绩表/图下移；近期战绩/主客场表亚盘列开关(默认关，不影响交战史)；队名定宽省略悬停全称；目标队主场胜左边框/客场胜右边框；主客场「主场/客场」下拉改精致按钮组+6/10场单按钮切换（场次两侧同步）；任一点击六表同联赛同步；交战列表头语义定位兼容登录多列；隐藏原生平均欧指/亚盘/盘路/大小/盘口列；交战史主客队名加宽；战绩表队名超长省略、亚盘定宽三列对齐不溢出；包含本场补齐本场行列格；澳门无亚盘时用马会(cid=122)补初盘/实时；腾讯云人机校验页自动勾选「确认你是真人」；2026改版(shuju-v2)交战史留在卡片内横向滚动、目录固定在视口右下角、全部赛事按钮留在表格右侧、战绩卡沿用新版网格；去掉右侧1388新人礼包/下载APP/客服悬浮条；胜平负保持方块，只用源站三色（胜#FA5252/#FFECE8、平#49BB63/#E8FFEA、负#1D7DDF/#E8F7FF）；主客场联赛勾选独占一行，主场/客场/方块条/按钮同一行；同联主客/全联主客先取全量再按队名筛，表格只显示场次下拉所选条数（默认6条）；战绩胜率旁用灰色小字显示不败率，避免和红色胜率抢读；赛前杯赛排名标主/客；左侧联赛积分榜本场主客分行上色（名次旁标主/客，不挤换行）；国际足联排名变化红升绿降并加箭头
 // @author       YourName
@@ -7997,6 +7997,42 @@
     const LIANSAI_CMP_ROUND_WINDOW = 3;
     const LIANSAI_CMP_BARS_KEY = 'tm500-liansai-cmp-bars';
     const LIANSAI_CMP_ROUND_SHIFT_KEY = 'tm500-liansai-cmp-round-shift';
+    /** 双击打开标记：仅本页内存，刷新后脚本重载即丢失（绝不写 storage） */
+    const liansaiSeasonCompareRowVisitedMem = Object.create(null);
+    const LIANSAI_CMP_ROW_VISITED_LEGACY_KEY = 'tm500-liansai-cmp-row-visited';
+    const LIANSAI_CMP_ROW_VISITED_MAX = 160;
+
+    function liansaiClearCmpRowVisitMem() {
+        const map = liansaiSeasonCompareRowVisitedMem;
+        const keys = Object.keys(map);
+        let i;
+        for (i = 0; i < keys.length; i++) {
+            delete map[keys[i]];
+        }
+    }
+
+    function liansaiPurgeCmpRowVisitedStorageHard() {
+        try {
+            sessionStorage.removeItem(LIANSAI_CMP_ROW_VISITED_LEGACY_KEY);
+        } catch (eS) { /* ignore */ }
+        try {
+            localStorage.removeItem(LIANSAI_CMP_ROW_VISITED_LEGACY_KEY);
+        } catch (eL) { /* ignore */ }
+    }
+
+    (function liansaiBootCmpRowVisitState() {
+        liansaiPurgeCmpRowVisitedStorageHard();
+        try {
+            const nav = performance.getEntriesByType('navigation')[0];
+            if (nav && nav.type === 'reload') {
+                liansaiClearCmpRowVisitMem();
+            }
+        } catch (eNav) { /* ignore */ }
+    })();
+    const LIANSAI_CMP_GO_HAND_SVG =
+        '<svg class="tm500-ls-cmp-go-ico__svg" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true">' +
+        '<path fill="currentColor" d="M9 11.24V7.5a2.5 2.5 0 0 1 5 0v3.74c1.21-.81 2-2.18 2-3.74C16 5.01 13.99 3 11.5 3S7 5.01 7 7.5c0 1.56.79 2.93 2 3.74zm9.84 4.63l-4.54-2.26c-.17-.07-.35-.11-.54-.11H13v-6c0-.83-.67-1.5-1.5-1.5S10 6.67 10 7.5v10.74l-3.43-.72c-.08-.01-.15-.03-.24-.03-.31 0-.59.13-.79.33l-.79.8 4.94 4.94c.27.27.65.44 1.06.44h6.79c.75 0 1.33-.55 1.44-1.28l.75-5.27c.01-.07.02-.14.02-.2 0-.62-.38-1.16-.91-1.38z"/>' +
+        '</svg>';
     const LIANSAI_HARD_NAV_KEY = 'tm500-liansai-hard-nav';
 
     const LIANSAI_EURO_SORT_SVG_UP =
@@ -8184,6 +8220,102 @@
 
     function liansaiCmpAttrEsc(val) {
         return String(val == null ? '' : val).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+    }
+
+    function liansaiSeasonCompareRowVisitKey(sid, round) {
+        return String(sid || '').trim() + '@' + String(round || '').trim();
+    }
+
+    function liansaiSeasonCompareVisitedMap() {
+        return liansaiSeasonCompareRowVisitedMem;
+    }
+
+    function liansaiSeasonCompareRowWasVisited(sid, round) {
+        const k = liansaiSeasonCompareRowVisitKey(sid, round);
+        if (!k || k === '@') return false;
+        return !!liansaiSeasonCompareVisitedMap()[k];
+    }
+
+    function liansaiSeasonCompareLatestVisitTs() {
+        const map = liansaiSeasonCompareVisitedMap();
+        const keys = Object.keys(map);
+        let maxTs = 0;
+        let i;
+        for (i = 0; i < keys.length; i++) {
+            const t = map[keys[i]];
+            if (t > maxTs) maxTs = t;
+        }
+        return maxTs;
+    }
+
+    /** 是否为最近一次双击打开的记录（其余显示弱化手形） */
+    function liansaiSeasonCompareRowVisitIsLatest(sid, round) {
+        const k = liansaiSeasonCompareRowVisitKey(sid, round);
+        if (!k || k === '@') return false;
+        const map = liansaiSeasonCompareVisitedMap();
+        const ts = map[k];
+        if (!ts) return false;
+        const latest = liansaiSeasonCompareLatestVisitTs();
+        return latest > 0 && ts >= latest;
+    }
+
+    function liansaiMarkSeasonCompareRowVisited(sid, round) {
+        const k = liansaiSeasonCompareRowVisitKey(sid, round);
+        if (!k || k === '@') return;
+        const map = liansaiSeasonCompareVisitedMap();
+        map[k] = Date.now();
+        const keys = Object.keys(map);
+        if (keys.length > LIANSAI_CMP_ROW_VISITED_MAX) {
+            keys.sort(function(a, b) {
+                return (map[a] || 0) - (map[b] || 0);
+            });
+            let i;
+            for (i = 0; i < keys.length - LIANSAI_CMP_ROW_VISITED_MAX; i++) {
+                delete map[keys[i]];
+            }
+        }
+    }
+
+    function liansaiCmpRowGoMarkHtml(past) {
+        const dim = past ? ' tm500-ls-cmp-go-ico--past' : '';
+        const tip = past ? '较早双击打开过' : '最近双击打开';
+        return '<span class="tm500-ls-cmp-go-ico' + dim + '" role="img" title="' + tip + '">' +
+            LIANSAI_CMP_GO_HAND_SVG + '</span>';
+    }
+
+    function liansaiApplyCmpRowGoMark(row) {
+        if (!row) return;
+        const sid = row.getAttribute('data-cmp-sid');
+        const round = row.getAttribute('data-cmp-round');
+        const top = row.querySelector('.tm500-ls-cmp-season-top');
+        if (!liansaiSeasonCompareRowWasVisited(sid, round)) {
+            row.classList.remove('tm500-ls-cmp-row-visited', 'tm500-ls-cmp-row-visited-past');
+            if (top) {
+                const oldIco = top.querySelector('.tm500-ls-cmp-go-ico');
+                if (oldIco) oldIco.remove();
+            }
+            return;
+        }
+        const past = !liansaiSeasonCompareRowVisitIsLatest(sid, round);
+        row.classList.add('tm500-ls-cmp-row-visited');
+        row.classList.toggle('tm500-ls-cmp-row-visited-past', past);
+        if (!top) return;
+        let ico = top.querySelector('.tm500-ls-cmp-go-ico');
+        if (!ico) {
+            top.insertAdjacentHTML('beforeend', liansaiCmpRowGoMarkHtml(past));
+            return;
+        }
+        ico.classList.toggle('tm500-ls-cmp-go-ico--past', past);
+        ico.title = past ? '较早双击打开过' : '最近双击打开';
+    }
+
+    function syncLiansaiCmpRowGoMarks(pop) {
+        if (!pop) return;
+        const rows = pop.querySelectorAll('.tm500-ls-cmp-row[data-cmp-go]');
+        let i;
+        for (i = 0; i < rows.length; i++) {
+            liansaiApplyCmpRowGoMark(rows[i]);
+        }
     }
 
     /** 对比弹窗：新标签打开指定赛季轮次页（含轮次偏移后的实际轮次，hash 带轮次） */
@@ -9213,12 +9345,20 @@
             ? ' data-cmp-sid="' + seasonSid.replace(/"/g, '') + '" title="' +
             lblTip.replace(/"/g, '&quot;') + '"'
             : '';
-        const seasonTop = '<div class="tm500-ls-cmp-season-top">' +
-            '<span class="tm500-ls-cmp-season-lbl"' + lblAttr + '>' + seasonLabel + '</span>' +
-            shiftBadge + '</div>';
         const goRound = effRound || (meta.displayRound ? String(meta.displayRound) : '');
         const goHref = meta.seasonHref ||
             (seasonSid ? ('https://liansai.500.com/zuqiu-' + seasonSid + '/') : '');
+        let goMarkHtml = '';
+        if (seasonSid && goRound && seasonLabel !== '合计' &&
+            liansaiSeasonCompareRowWasVisited(seasonSid, goRound)) {
+            const visitPast = !liansaiSeasonCompareRowVisitIsLatest(seasonSid, goRound);
+            rowCls += ' tm500-ls-cmp-row-visited';
+            if (visitPast) rowCls += ' tm500-ls-cmp-row-visited-past';
+            goMarkHtml = liansaiCmpRowGoMarkHtml(visitPast);
+        }
+        const seasonTop = '<div class="tm500-ls-cmp-season-top">' +
+            '<span class="tm500-ls-cmp-season-lbl"' + lblAttr + '>' + seasonLabel + '</span>' +
+            shiftBadge + goMarkHtml + '</div>';
         let rowGoAttr = '';
         if (seasonSid && goRound && seasonLabel !== '合计') {
             const goTip = ('双击新标签打开 ' + seasonLabel + ' 第' + goRound + liansaiSeasonCompareSuffix())
@@ -9411,9 +9551,13 @@
             if (!row || !pop.contains(row)) return;
             e.preventDefault();
             e.stopPropagation();
+            const sid = row.getAttribute('data-cmp-sid');
+            const round = row.getAttribute('data-cmp-round');
+            liansaiMarkSeasonCompareRowVisited(sid, round);
+            syncLiansaiCmpRowGoMarks(pop);
             liansaiNavigateSeasonRound(
                 row.getAttribute('data-cmp-href'),
-                row.getAttribute('data-cmp-round')
+                round
             );
         });
     }
@@ -9760,6 +9904,7 @@
         }
         html += '</div>';
         body.innerHTML = html;
+        syncLiansaiCmpRowGoMarks(pop);
         liansaiSeasonCompareSetBodyBusy(body, false);
     }
 
@@ -9818,6 +9963,7 @@
 
     function loadLiansaiSeasonCompareData(round) {
         const pop = ensureLiansaiSeasonComparePop();
+        syncLiansaiCmpRowGoMarks(pop);
         const focus = liansaiResolveRoundForSeasonCompare(round) ||
             String(round == null ? '' : round).trim();
         if (!focus) return;
@@ -10013,7 +10159,9 @@
     }
 
     function injectLiansaiSeasonRoundStyle() {
-        const id = 'tm500-liansai-round-style-40';
+        const id = 'tm500-liansai-round-style-41';
+        const old40 = document.getElementById('tm500-liansai-round-style-40');
+        if (old40) old40.remove();
         const old39 = document.getElementById('tm500-liansai-round-style-39');
         if (old39) old39.remove();
         const old38 = document.getElementById('tm500-liansai-round-style-38');
@@ -10307,6 +10455,14 @@
             'flex-direction:column;align-items:flex-start;gap:2px;min-width:0;overflow:visible;}' +
             '#tm500-ls-season-cmp-pop .tm500-ls-cmp-season-top{' +
             'display:inline-flex;align-items:center;flex-wrap:nowrap;gap:2px;max-width:100%;}' +
+            '#tm500-ls-season-cmp-pop .tm500-ls-cmp-go-ico{' +
+            'display:inline-flex;align-items:center;justify-content:center;flex:none;' +
+            'width:15px;height:15px;margin-left:1px;color:#d48806;line-height:0;pointer-events:none;' +
+            'opacity:1;transition:opacity .15s,color .15s;}' +
+            '#tm500-ls-season-cmp-pop .tm500-ls-cmp-go-ico--past,' +
+            '#tm500-ls-season-cmp-pop .tm500-ls-cmp-row-visited-past .tm500-ls-cmp-go-ico{' +
+            'color:#a8b4c0;opacity:.42;}' +
+            '#tm500-ls-season-cmp-pop .tm500-ls-cmp-go-ico__svg{display:block;}' +
             '#tm500-ls-season-cmp-pop .tm500-ls-cmp-panel .tm500-ls-cmp-season-lbl{font-size:11px;}' +
             '#tm500-ls-season-cmp-pop .tm500-ls-cmp-panel .tm500-ls-cmp-date{' +
             'font-size:9px;line-height:1.2;max-width:none;white-space:nowrap;' +
