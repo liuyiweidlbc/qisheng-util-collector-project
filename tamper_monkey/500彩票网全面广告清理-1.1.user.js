@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         500彩票网全面广告清理
 // @namespace    http://tampermonkey.net/
-// @version      1.9.206
+// @version      1.9.218
 // @run-at       document-start
 // @description  删除500彩票网分析页面中的特定广告图片行、轮播图和悬浮广告；数据分析(shuju)交战历史赛果条+盘路条、欧赔实时(相对初盘升降)、亚盘初盘/实时终盘、快捷筛选、主客相同两态(同联=home2仅本联赛；全联=home2全联赛；优先.zhu)、相同赛事再点恢复全部、复制盘口同切换、复制表格(当前可见行同格式)；联赛勾选后重填欧赔/备注/亚盘；点击勾选框旁文字等同点击勾选框；盘路堆叠段等高；近期战绩「同联赛」默认开启且保持10场+左侧赛果序列；主客场块置顶、近期战绩表/图下移；近期战绩/主客场表亚盘列开关(默认关，不影响交战史)；队名定宽省略悬停全称；目标队主场胜左边框/客场胜右边框；主客场「主场/客场」下拉改精致按钮组+6/10场单按钮切换（场次两侧同步）；任一点击六表同联赛同步；交战列表头语义定位兼容登录多列；隐藏原生平均欧指/亚盘/盘路/大小/盘口列；交战史主客队名加宽；战绩表队名超长省略、亚盘定宽三列对齐不溢出；包含本场补齐本场行列格；澳门无亚盘时用马会(cid=122)补初盘/实时；腾讯云人机校验页自动勾选「确认你是真人」；2026改版(shuju-v2)交战史留在卡片内横向滚动、目录固定在视口右下角、全部赛事按钮留在表格右侧、战绩卡沿用新版网格；去掉右侧1388新人礼包/下载APP/客服悬浮条；胜平负保持方块，只用源站三色（胜#FA5252/#FFECE8、平#49BB63/#E8FFEA、负#1D7DDF/#E8F7FF）；主客场联赛勾选独占一行，主场/客场/方块条/按钮同一行；同联主客/全联主客先取全量再按队名筛，表格只显示场次下拉所选条数（默认6条）；战绩胜率旁用灰色小字显示不败率，避免和红色胜率抢读；赛前杯赛排名标主/客；左侧联赛积分榜本场主客分行上色（名次旁标主/客，不挤换行）；国际足联排名变化红升绿降并加箭头
 // @author       YourName
@@ -7996,6 +7996,7 @@
     const LIANSAI_CMP_CACHE_MAX = 24;
     const LIANSAI_CMP_ROUND_WINDOW = 3;
     const LIANSAI_CMP_BARS_KEY = 'tm500-liansai-cmp-bars';
+    const LIANSAI_CMP_ROUND_SHIFT_KEY = 'tm500-liansai-cmp-round-shift';
     const LIANSAI_HARD_NAV_KEY = 'tm500-liansai-hard-nav';
 
     const LIANSAI_EURO_SORT_SVG_UP =
@@ -8181,6 +8182,23 @@
         liansaiHardNavigateSeason(absUrl, targetHash);
     }
 
+    function liansaiCmpAttrEsc(val) {
+        return String(val == null ? '' : val).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+    }
+
+    /** 对比弹窗：新标签打开指定赛季轮次页（含轮次偏移后的实际轮次，hash 带轮次） */
+    function liansaiNavigateSeasonRound(href, round) {
+        const r = String(round == null ? '' : round).trim();
+        if (!r) return;
+        let absHref = String(href || '').trim();
+        if (!absHref) return;
+        try {
+            absHref = new URL(absHref, location.href).href;
+        } catch (eNav) { /* keep */ }
+        const url = absHref.split('#')[0] + '#tm500r-' + encodeURIComponent(r);
+        window.open(url, '_blank', 'noopener,noreferrer');
+    }
+
     function tryApplyLiansaiPersistedRound() {
         if (!window.matchObj || typeof allRounds === 'undefined' || !allRounds.length) return false;
         const saved = getLiansaiPersistedRoundPreference();
@@ -8275,6 +8293,18 @@
         return -1;
     }
 
+    function formatLiansaiOuzhiOddsCell(tr) {
+        const oddsTd = tr.querySelector('td.itm_ouzhi');
+        if (!oddsTd) return;
+        const spans = oddsTd.querySelectorAll('span');
+        let i;
+        for (i = 0; i < spans.length && i < 3; i++) {
+            const raw = String(spans[i].textContent || '').trim();
+            const fmt = formatJiaozhanOddsTwoDecimals(raw);
+            if (fmt !== raw) spans[i].textContent = fmt;
+        }
+    }
+
     /**
      * 与 Vue getStatsEuro1x2OutcomeStyles 一致：已赛平局灰；胜/负打出项，主客两项里更低赔蓝、更高赔橙。
      */
@@ -8309,44 +8339,109 @@
         if (!isLiansaiZuqiuPage()) return;
         const rows = document.querySelectorAll('#season_match_list tbody tr');
         let i;
-        for (i = 0; i < rows.length; i++) paintLiansaiOuzhiCell(rows[i]);
+        for (i = 0; i < rows.length; i++) {
+            formatLiansaiOuzhiOddsCell(rows[i]);
+            paintLiansaiOuzhiCell(rows[i]);
+        }
     }
 
-    function liansaiRowEuroMinIdx(tr) {
+    /** 主客欧指中较低一方：0 主 2 客；-1 无效或同赔 */
+    function liansaiEuroFavSideIndex(homeOdds, awayOdds) {
+        if (!isFinite(homeOdds) || !isFinite(awayOdds)) return -1;
+        if (homeOdds < awayOdds) return 0;
+        if (awayOdds < homeOdds) return 2;
+        return -1;
+    }
+
+    /**
+     * 欧赔列 / 首平末：平局=平；胜负打出时，主客胜赔更低的一方=首、更高=末。
+     * 首赔条（两段）：胜负打出且主客胜赔更低一方打出=首赔；非首赔=平赔+末赔（平局或未打出低赔一方）。
+     */
+    function liansaiClassifyEuroOutcome(resIdx, homeOdds, awayOdds) {
+        if (resIdx === 1) return 'ping';
+        if (resIdx === 0) {
+            if (!isFinite(homeOdds) || !isFinite(awayOdds)) return null;
+            return homeOdds > awayOdds ? 'mo' : 'sheng';
+        }
+        if (resIdx === 2) {
+            if (!isFinite(homeOdds) || !isFinite(awayOdds)) return null;
+            return awayOdds > homeOdds ? 'mo' : 'sheng';
+        }
+        return null;
+    }
+
+    function liansaiEmptyLiansaiCompareStats() {
+        return {
+            win: 0, draw: 0, loss: 0, finished: 0, oddsCount: 0,
+            favSheng: 0, favPing: 0, favMo: 0, favHit: 0, favMiss: 0
+        };
+    }
+
+    function liansaiShoupeiNonHitCount(st) {
+        return (st.favPing || 0) + (st.favMo || 0);
+    }
+
+    function liansaiSyncFavHitMissFields(out) {
+        out.favHit = out.favSheng;
+        out.favMiss = out.favPing + out.favMo;
+    }
+
+    function liansaiAccumulateEuroOutcomeStat(out, resIdx, homeOdds, awayOdds) {
+        if (resIdx < 0) return;
+        if (resIdx === 1) {
+            out.oddsCount++;
+            out.favPing++;
+            return;
+        }
+        const cls = liansaiClassifyEuroOutcome(resIdx, homeOdds, awayOdds);
+        if (!cls || cls === 'ping') return;
+        out.oddsCount++;
+        if (cls === 'sheng') out.favSheng++;
+        else out.favMo++;
+    }
+
+    function liansaiRowEuroOutcomeClass(tr) {
+        const resIdx = liansaiRowResultIndex(tr);
+        if (resIdx < 0) return null;
+        const oddsTd = tr.querySelector('td.itm_ouzhi');
+        if (!oddsTd) return resIdx === 1 ? 'ping' : null;
+        const spans = oddsTd.querySelectorAll('span');
+        if (spans.length < 3) return resIdx === 1 ? 'ping' : null;
+        const home = parseFloat(String(spans[0].textContent || '').replace(/\s/g, ''));
+        const away = parseFloat(String(spans[2].textContent || '').replace(/\s/g, ''));
+        return liansaiClassifyEuroOutcome(resIdx, home, away);
+    }
+
+    function liansaiRowEuroFavSideIdx(tr) {
         const oddsTd = tr.querySelector('td.itm_ouzhi');
         if (!oddsTd) return -1;
         const spans = oddsTd.querySelectorAll('span');
         if (spans.length < 3) return -1;
-        const odds = [
-            parseFloat(String(spans[0].textContent || '').replace(/\s/g, '')),
-            parseFloat(String(spans[1].textContent || '').replace(/\s/g, '')),
-            parseFloat(String(spans[2].textContent || '').replace(/\s/g, ''))
-        ];
-        if (!isFinite(odds[0]) || !isFinite(odds[1]) || !isFinite(odds[2])) return -1;
-        let minIdx = 0;
-        let j;
-        for (j = 1; j < 3; j++) {
-            if (odds[j] < odds[minIdx]) minIdx = j;
-        }
-        return minIdx;
+        const home = parseFloat(String(spans[0].textContent || '').replace(/\s/g, ''));
+        const draw = parseFloat(String(spans[1].textContent || '').replace(/\s/g, ''));
+        const away = parseFloat(String(spans[2].textContent || '').replace(/\s/g, ''));
+        if (!isFinite(home) || !isFinite(draw) || !isFinite(away)) return -1;
+        return liansaiEuroFavSideIndex(home, away);
     }
 
     function liansaiRowMatchesBarFilter(tr, filter) {
         if (!filter) return true;
         const resIdx = liansaiRowResultIndex(tr);
-        if (filter.group === 'spf') {
-            if (resIdx < 0) return false;
-            if (filter.key === 'win') return resIdx === 0;
-            if (filter.key === 'draw') return resIdx === 1;
-            if (filter.key === 'loss') return resIdx === 2;
+        if (filter.group === 'first') {
+            const cls = liansaiRowEuroOutcomeClass(tr);
+            if (!cls) return false;
+            if (filter.key === 'hit') return cls === 'sheng';
+            if (filter.key === 'miss') return cls === 'ping' || cls === 'mo';
             return true;
         }
         if (filter.group === 'fav') {
             if (resIdx < 0) return false;
-            const minIdx = liansaiRowEuroMinIdx(tr);
-            if (minIdx < 0) return false;
-            if (filter.key === 'hit') return minIdx === resIdx;
-            if (filter.key === 'miss') return minIdx !== resIdx;
+            const cls = liansaiRowEuroOutcomeClass(tr);
+            if (!cls) return false;
+            if (filter.key === 'sheng' || filter.key === 'hit') return cls === 'sheng';
+            if (filter.key === 'ping') return cls === 'ping';
+            if (filter.key === 'mo') return cls === 'mo';
+            if (filter.key === 'miss') return cls !== 'sheng';
         }
         return true;
     }
@@ -8374,13 +8469,16 @@
         return Number.isFinite(n) && n > 1 ? n : null;
     }
 
-    function liansaiRowEuroFirstLegs(tr) {
+    function liansaiEuroFirstLegsFromOdds(home, draw, away) {
         const legs = ['h', 'd', 'a'];
+        const vals = [home, draw, away];
         const entries = [];
         let i;
         for (i = 0; i < legs.length; i++) {
-            const odds = liansaiReadEuroLeg(tr, legs[i]);
-            if (odds != null) entries.push({ leg: legs[i], odds: odds });
+            const odds = vals[i];
+            if (odds != null && isFinite(odds) && odds > 1) {
+                entries.push({ leg: legs[i], odds: odds });
+            }
         }
         if (!entries.length) return [];
         let min = entries[0].odds;
@@ -8392,6 +8490,13 @@
             if (entries[i].odds === min) out.push(entries[i].leg);
         }
         return out;
+    }
+
+    function liansaiRowEuroFirstLegs(tr) {
+        const h = liansaiReadEuroLeg(tr, 'h');
+        const d = liansaiReadEuroLeg(tr, 'd');
+        const a = liansaiReadEuroLeg(tr, 'a');
+        return liansaiEuroFirstLegsFromOdds(h, d, a);
     }
 
     function liansaiMatchKickoffKey(tr) {
@@ -8596,7 +8701,7 @@
     }
 
     function computeLiansaiCurrentRoundStats() {
-        const out = { win: 0, draw: 0, loss: 0, favHit: 0, favMiss: 0, finished: 0, oddsCount: 0 };
+        const out = liansaiEmptyLiansaiCompareStats();
         const rows = document.querySelectorAll('#season_match_list tbody tr');
         let i;
         for (i = 0; i < rows.length; i++) {
@@ -8607,13 +8712,19 @@
             if (resIdx === 0) out.win++;
             else if (resIdx === 1) out.draw++;
             else out.loss++;
-
-            const minIdx = liansaiRowEuroMinIdx(tr);
-            if (minIdx < 0) continue;
-            out.oddsCount++;
-            if (minIdx === resIdx) out.favHit++;
-            else out.favMiss++;
+            const oddsTd = tr.querySelector('td.itm_ouzhi');
+            let home = NaN;
+            let away = NaN;
+            if (oddsTd) {
+                const spans = oddsTd.querySelectorAll('span');
+                if (spans.length >= 3) {
+                    home = parseFloat(String(spans[0].textContent || '').replace(/\s/g, ''));
+                    away = parseFloat(String(spans[2].textContent || '').replace(/\s/g, ''));
+                }
+            }
+            liansaiAccumulateEuroOutcomeStat(out, resIdx, home, away);
         }
+        liansaiSyncFavHitMissFields(out);
         return out;
     }
 
@@ -8685,7 +8796,7 @@
     }
 
     function computeLiansaiStatsFromMatchList(list) {
-        const out = { win: 0, draw: 0, loss: 0, favHit: 0, favMiss: 0, finished: 0, oddsCount: 0 };
+        const out = liansaiEmptyLiansaiCompareStats();
         if (!list || !list.length) return out;
         let i;
         for (i = 0; i < list.length; i++) {
@@ -8703,20 +8814,20 @@
             else if (resIdx === 1) out.draw++;
             else out.loss++;
             const w = parseFloat(m.win);
-            const d = parseFloat(m.draw);
             const l = parseFloat(m.lost);
-            if (!isFinite(w) || !isFinite(d) || !isFinite(l)) continue;
-            out.oddsCount++;
-            const odds = [w, d, l];
-            let minIdx = 0;
-            let j;
-            for (j = 1; j < 3; j++) {
-                if (odds[j] < odds[minIdx]) minIdx = j;
-            }
-            if (minIdx === resIdx) out.favHit++;
-            else out.favMiss++;
+            liansaiAccumulateEuroOutcomeStat(out, resIdx, w, l);
         }
+        liansaiSyncFavHitMissFields(out);
         return out;
+    }
+
+    function liansaiStatsFromCurrentDomIfRound(sid, round) {
+        const curSid = (typeof seasonId !== 'undefined') ? String(seasonId) : '';
+        const curRound = (window.matchObj && matchObj.num != null) ? String(matchObj.num) : '';
+        if (!curSid || String(sid) !== curSid) return null;
+        if (String(round) !== curRound) return null;
+        const domSt = computeLiansaiCurrentRoundStats();
+        return domSt.finished > 0 ? domSt : null;
     }
 
     function liansaiParseGetmatchJsonBody(text) {
@@ -8839,7 +8950,7 @@
     }
 
     function liansaiSumCompareStats(rows) {
-        const tot = { win: 0, draw: 0, loss: 0, favHit: 0, favMiss: 0, finished: 0, oddsCount: 0 };
+        const tot = liansaiEmptyLiansaiCompareStats();
         if (!rows || !rows.length) return tot;
         let i;
         for (i = 0; i < rows.length; i++) {
@@ -8848,11 +8959,13 @@
             tot.win += st.win;
             tot.draw += st.draw;
             tot.loss += st.loss;
-            tot.favHit += st.favHit;
-            tot.favMiss += st.favMiss;
+            tot.favSheng += st.favSheng || 0;
+            tot.favPing += st.favPing || 0;
+            tot.favMo += st.favMo || 0;
             tot.finished += st.finished;
             tot.oddsCount += st.oddsCount;
         }
+        liansaiSyncFavHitMissFields(tot);
         return tot;
     }
 
@@ -8960,38 +9073,168 @@
         return liansaiKickoffRangeFromDayMsList(days);
     }
 
-    function liansaiSeasonCompareRowHtml(seasonLabel, st, rowExtraCls, dateLabel, dateTitle) {
-        const spfBar = liansaiCompareBarHtml(
-            [st.win, st.draw, st.loss],
-            ['tm500-ls-sg-win', 'tm500-ls-sg-draw', 'tm500-ls-sg-loss'],
-            ['主胜', '平', '客胜']
-        );
+    function liansaiSeasonCompareRoundShiftMap() {
+        try {
+            const raw = localStorage.getItem(LIANSAI_CMP_ROUND_SHIFT_KEY);
+            if (raw) {
+                const o = JSON.parse(raw);
+                if (o && typeof o === 'object') return o;
+            }
+        } catch (eShift) { /* ignore */ }
+        return Object.create(null);
+    }
+
+    function liansaiSeasonCompareRoundShift(sid) {
+        if (!sid) return 0;
+        const map = liansaiSeasonCompareRoundShiftMap();
+        const n = parseInt(map[String(sid)], 10);
+        if (!isFinite(n)) return 0;
+        return Math.max(-2, Math.min(2, n));
+    }
+
+    function liansaiSetSeasonCompareRoundShift(sid, shift) {
+        if (!sid) return;
+        const map = liansaiSeasonCompareRoundShiftMap();
+        const n = Math.max(-2, Math.min(2, parseInt(shift, 10) || 0));
+        if (n) map[String(sid)] = n;
+        else delete map[String(sid)];
+        try {
+            localStorage.setItem(LIANSAI_CMP_ROUND_SHIFT_KEY, JSON.stringify(map));
+        } catch (eSet) { /* ignore */ }
+    }
+
+    function liansaiReloadSeasonCompareIfOpen() {
+        const pop = document.getElementById('tm500-ls-season-cmp-pop');
+        if (pop && pop.dataset.round) loadLiansaiSeasonCompareData(pop.dataset.round);
+    }
+
+    function liansaiBumpSeasonCompareRoundShift(sid, delta) {
+        const next = liansaiSeasonCompareRoundShift(sid) + delta;
+        liansaiSetSeasonCompareRoundShift(sid, next);
+        liansaiReloadSeasonCompareIfOpen();
+    }
+
+    function liansaiSeasonCompareEffectiveRound(displayRound, shift) {
+        const base = liansaiResolveRoundForSeasonCompare(displayRound);
+        const off = parseInt(shift, 10);
+        if (!off || !isFinite(off)) return base;
+        if (typeof allRounds === 'undefined' || !allRounds.length) return base;
+        let idx = -1;
+        let i;
+        for (i = 0; i < allRounds.length; i++) {
+            if (String(allRounds[i]) === String(base)) {
+                idx = i;
+                break;
+            }
+        }
+        if (idx < 0) return base;
+        idx += off;
+        if (idx < 0) idx = 0;
+        if (idx >= allRounds.length) idx = allRounds.length - 1;
+        return String(allRounds[idx]);
+    }
+
+    function liansaiMarkSeasonCompareDateOutliers(rows) {
+        if (!rows || rows.length < 2) return;
+        const mids = [];
+        let i;
+        for (i = 0; i < rows.length; i++) {
+            const rg = rows[i].dateRange;
+            if (!rg || !isFinite(rg.minMs) || !isFinite(rg.maxMs)) continue;
+            rows[i].midMs = (rg.minMs + rg.maxMs) / 2;
+            mids.push(rows[i].midMs);
+        }
+        if (mids.length < 2) return;
+        mids.sort(function(a, b) { return a - b; });
+        const median = mids[Math.floor(mids.length / 2)];
+        const dayMs = 86400000;
+        for (i = 0; i < rows.length; i++) {
+            if (!isFinite(rows[i].midMs)) continue;
+            const diffDays = Math.abs(rows[i].midMs - median) / dayMs;
+            rows[i].dateOutlier = diffDays >= 2.4;
+        }
+    }
+
+    function liansaiSeasonCompareRowHtml(seasonLabel, st, rowExtraCls, dateLabel, dateTitle, meta) {
         const favBar = liansaiCompareBarHtml(
-            [st.favHit, st.favMiss],
+            [st.favSheng, st.favPing, st.favMo],
+            ['tm500-ls-sg-fav', 'tm500-ls-sg-draw', 'tm500-ls-sg-upset'],
+            ['首', '平', '末']
+        );
+        const shouNon = liansaiShoupeiNonHitCount(st);
+        const firstBar = liansaiCompareBarHtml(
+            [st.favSheng, shouNon],
             ['tm500-ls-sg-fav', 'tm500-ls-sg-upset'],
             ['首赔', '非首赔']
         );
-        const tip = st.finished
-            ? ('已赛' + st.finished + '场：胜' + st.win + ' 平' + st.draw + ' 负' + st.loss)
-            : '该轮暂无已赛赛果';
         const favTip = st.oddsCount
-            ? ('首赔' + st.favHit + ' / 非首赔' + st.favMiss + '（' + st.oddsCount + '场有欧指）')
+            ? ('首' + st.favSheng + ' 平' + st.favPing + ' 末' + st.favMo +
+            '（欧指列首平末；' + st.oddsCount + '场）')
             : '暂无欧指';
-        const rowCls = 'tm500-ls-cmp-row' + (rowExtraCls ? ' ' + rowExtraCls : '');
+        const firstTip = st.oddsCount
+            ? ('首赔' + st.favSheng + ' 非首赔' + shouNon +
+            '（含平赔' + st.favPing + '、末赔' + st.favMo +
+            '；主客胜赔更低打出=首赔；' + st.oddsCount + '场）')
+            : '暂无欧指';
+        const seaTip = st.finished
+            ? ('已赛' + st.finished + '场')
+            : '该轮暂无已赛';
+        meta = meta || {};
+        const roundShift = meta.roundShift || 0;
+        const effRound = meta.effRound ? String(meta.effRound) : '';
+        const seasonSid = meta.seasonSid ? String(meta.seasonSid) : '';
+        let rowCls = 'tm500-ls-cmp-row' + (rowExtraCls ? ' ' + rowExtraCls : '');
+        if (roundShift) rowCls += ' tm500-ls-cmp-row-shift';
         const seaCls = seasonLabel === '合计' ? ' tm500-ls-cmp-season-total' : '';
         const dateTxt = dateLabel ? String(dateLabel).trim() : '';
-        const dateTip = dateTitle ? String(dateTitle) : '该轮赛程日期';
+        let dateTip = dateTitle ? String(dateTitle) : '该轮赛程日期';
+        if (roundShift && effRound) {
+            dateTip = '表头第' + (meta.displayRound || '') + '轮；本季取第' + effRound +
+                '轮赛程（偏移' + (roundShift > 0 ? '+' : '') + roundShift + '）。' + dateTip;
+        }
+        let dateCls = 'tm500-ls-cmp-date';
+        if (roundShift) dateCls += ' tm500-ls-cmp-date-shift';
+        if (meta.dateOutlier) dateCls += ' tm500-ls-cmp-date-outlier';
         const dateHtml = dateTxt
-            ? '<span class="tm500-ls-cmp-date" title="' +
+            ? '<span class="' + dateCls + '" title="' +
             dateTip.replace(/"/g, '&quot;') + '">' + dateTxt + '</span>'
             : '';
-        return '<div class="' + rowCls + '">' +
-            '<div class="tm500-ls-cmp-season' + seaCls + '">' +
-            '<span class="tm500-ls-cmp-season-lbl">' + seasonLabel + '</span>' + dateHtml + '</div>' +
-            '<div class="tm500-ls-cmp-td tm500-ls-cmp-td-spf" title="' + tip + '">' +
-            '<div class="tm500-ls-bar">' + spfBar + '</div></div>' +
-            '<div class="tm500-ls-cmp-td tm500-ls-cmp-td-fav" title="' + favTip + '">' +
-            '<div class="tm500-ls-bar">' + favBar + '</div></div></div>';
+        let shiftBadge = '';
+        if (roundShift) {
+            const badgeTip = ('相对表头取第' + (effRound || '?') + '轮；左键−1 / 右键+1 / 双击恢复')
+                .replace(/"/g, '&quot;');
+            shiftBadge = '<span class="tm500-ls-cmp-shift-badge" title="' + badgeTip + '">' +
+                (roundShift > 0 ? '+' : '') + roundShift + '</span>';
+        }
+        const lblTip = seasonSid
+            ? '左键 −1 轮 / 右键 +1 轮 / 双击恢复（相对上方表头轮次）'
+            : '';
+        const lblAttr = seasonSid
+            ? ' data-cmp-sid="' + seasonSid.replace(/"/g, '') + '" title="' +
+            lblTip.replace(/"/g, '&quot;') + '"'
+            : '';
+        const seasonTop = '<div class="tm500-ls-cmp-season-top">' +
+            '<span class="tm500-ls-cmp-season-lbl"' + lblAttr + '>' + seasonLabel + '</span>' +
+            shiftBadge + '</div>';
+        const goRound = effRound || (meta.displayRound ? String(meta.displayRound) : '');
+        const goHref = meta.seasonHref ||
+            (seasonSid ? ('https://liansai.500.com/zuqiu-' + seasonSid + '/') : '');
+        let rowGoAttr = '';
+        if (seasonSid && goRound && seasonLabel !== '合计') {
+            const goTip = ('双击新标签打开 ' + seasonLabel + ' 第' + goRound + liansaiSeasonCompareSuffix())
+                .replace(/"/g, '&quot;');
+            rowGoAttr = ' data-cmp-go="1" data-cmp-sid="' + liansaiCmpAttrEsc(seasonSid) +
+                '" data-cmp-round="' + liansaiCmpAttrEsc(goRound) +
+                '" data-cmp-href="' + liansaiCmpAttrEsc(goHref) +
+                '" title="' + goTip + '"';
+        }
+        return '<div class="' + rowCls + '"' + rowGoAttr + '>' +
+            '<div class="tm500-ls-cmp-season' + seaCls + '" title="' + seaTip.replace(/"/g, '&quot;') + '">' +
+            seasonTop + dateHtml + '</div>' +
+            '<div class="tm500-ls-cmp-td tm500-ls-cmp-td-fav" title="' + favTip.replace(/"/g, '&quot;') + '">' +
+            '<div class="tm500-ls-bar">' + favBar + '</div></div>' +
+            '<div class="tm500-ls-cmp-td tm500-ls-cmp-td-first" title="' + firstTip.replace(/"/g, '&quot;') + '">' +
+            '<div class="tm500-ls-bar">' + firstBar + '</div></div></div>';
     }
 
     function liansaiSeasonCompareSuffix() {
@@ -9037,18 +9280,18 @@
     }
 
     function liansaiSeasonCompareBarCols() {
-        const def = { spf: true, fav: true };
+        const def = { fav: true, first: true };
         try {
             const raw = sessionStorage.getItem(LIANSAI_CMP_BARS_KEY);
             if (raw == null || raw === '') return def;
             if (raw.charAt(0) === '{') {
                 const o = JSON.parse(raw);
                 return {
-                    spf: o.spf !== false,
-                    fav: o.fav !== false
+                    fav: o.fav !== false,
+                    first: o.first !== false
                 };
             }
-            if (raw === '0') return { spf: false, fav: false };
+            if (raw === '0') return { fav: false, first: false };
         } catch (eBars) { /* ignore */ }
         return def;
     }
@@ -9056,8 +9299,8 @@
     function saveLiansaiSeasonCompareBarCols(cols) {
         try {
             sessionStorage.setItem(LIANSAI_CMP_BARS_KEY, JSON.stringify({
-                spf: cols.spf !== false,
-                fav: cols.fav !== false
+                fav: cols.fav !== false,
+                first: cols.first !== false
             }));
         } catch (eBars2) { /* ignore */ }
     }
@@ -9066,20 +9309,20 @@
         const pop = document.getElementById('tm500-ls-season-cmp-pop');
         if (!pop) return;
         const cols = liansaiSeasonCompareBarCols();
-        pop.classList.toggle('tm500-ls-cmp-hide-spf', !cols.spf);
         pop.classList.toggle('tm500-ls-cmp-hide-fav', !cols.fav);
-        const spfBtn = pop.querySelector('.tm500-ls-cmp-bar-btn[data-cmp-bar="spf"]');
+        pop.classList.toggle('tm500-ls-cmp-hide-first', !cols.first);
         const favBtn = pop.querySelector('.tm500-ls-cmp-bar-btn[data-cmp-bar="fav"]');
+        const firstBtn = pop.querySelector('.tm500-ls-cmp-bar-btn[data-cmp-bar="first"]');
         const barTip = '左键：多选开关（可同时显示两列）；右键：仅显示此项';
-        if (spfBtn) {
-            spfBtn.classList.toggle('tm500-on', cols.spf);
-            spfBtn.setAttribute('aria-pressed', cols.spf ? 'true' : 'false');
-            spfBtn.title = barTip;
-        }
         if (favBtn) {
             favBtn.classList.toggle('tm500-on', cols.fav);
             favBtn.setAttribute('aria-pressed', cols.fav ? 'true' : 'false');
             favBtn.title = barTip;
+        }
+        if (firstBtn) {
+            firstBtn.classList.toggle('tm500-on', cols.first);
+            firstBtn.setAttribute('aria-pressed', cols.first ? 'true' : 'false');
+            firstBtn.title = barTip;
         }
     }
 
@@ -9094,7 +9337,7 @@
             e.preventDefault();
             e.stopPropagation();
             const key = btn.getAttribute('data-cmp-bar');
-            if (key !== 'spf' && key !== 'fav') return;
+            if (key !== 'first' && key !== 'fav') return;
             const cols = liansaiSeasonCompareBarCols();
             cols[key] = !cols[key];
             saveLiansaiSeasonCompareBarCols(cols);
@@ -9107,18 +9350,79 @@
             e.preventDefault();
             e.stopPropagation();
             const key = btn.getAttribute('data-cmp-bar');
-            if (key !== 'spf' && key !== 'fav') return;
-            const cols = { spf: key === 'spf', fav: key === 'fav' };
+            if (key !== 'first' && key !== 'fav') return;
+            const cols = { fav: key === 'fav', first: key === 'first' };
             saveLiansaiSeasonCompareBarCols(cols);
             applyLiansaiSeasonCompareBarColsUi();
         });
     }
 
+    function wireLiansaiSeasonCompareSeasonShift(pop) {
+        if (!pop || pop.dataset.tm500SeaShiftWire === '1') return;
+        pop.dataset.tm500SeaShiftWire = '1';
+        let seaShiftClickTimer = 0;
+        pop.addEventListener('click', function(e) {
+            if (e.button !== 0) return;
+            const lbl = e.target && e.target.closest ?
+                e.target.closest('.tm500-ls-cmp-season-lbl[data-cmp-sid]') : null;
+            if (!lbl || !pop.contains(lbl)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const sid = lbl.getAttribute('data-cmp-sid');
+            if (!sid) return;
+            clearTimeout(seaShiftClickTimer);
+            seaShiftClickTimer = setTimeout(function() {
+                liansaiBumpSeasonCompareRoundShift(sid, -1);
+            }, 260);
+        });
+        pop.addEventListener('dblclick', function(e) {
+            const lbl = e.target && e.target.closest ?
+                e.target.closest('.tm500-ls-cmp-season-lbl[data-cmp-sid]') : null;
+            if (!lbl || !pop.contains(lbl)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            clearTimeout(seaShiftClickTimer);
+            const sid = lbl.getAttribute('data-cmp-sid');
+            if (!sid) return;
+            liansaiSetSeasonCompareRoundShift(sid, 0);
+            liansaiReloadSeasonCompareIfOpen();
+        });
+        pop.addEventListener('contextmenu', function(e) {
+            const lbl = e.target && e.target.closest ?
+                e.target.closest('.tm500-ls-cmp-season-lbl[data-cmp-sid]') : null;
+            if (!lbl || !pop.contains(lbl)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const sid = lbl.getAttribute('data-cmp-sid');
+            if (sid) liansaiBumpSeasonCompareRoundShift(sid, 1);
+        });
+    }
+
+    function wireLiansaiSeasonCompareRowGo(pop) {
+        if (!pop || pop.dataset.tm500CmpRowGoWire === '1') return;
+        pop.dataset.tm500CmpRowGoWire = '1';
+        pop.addEventListener('dblclick', function(e) {
+            if (e.target && e.target.closest &&
+                e.target.closest('.tm500-ls-cmp-season-lbl[data-cmp-sid]')) {
+                return;
+            }
+            const row = e.target && e.target.closest ?
+                e.target.closest('.tm500-ls-cmp-row[data-cmp-go]') : null;
+            if (!row || !pop.contains(row)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            liansaiNavigateSeasonRound(
+                row.getAttribute('data-cmp-href'),
+                row.getAttribute('data-cmp-round')
+            );
+        });
+    }
+
     function liansaiSeasonCompareBarCtlHtml() {
         return '<div class="tm500-ls-cmp-bar-ctl" role="group" aria-label="条形列显示">' +
-            '<button type="button" class="tm500-ls-cmp-bar-btn tm500-on" data-cmp-bar="spf" ' +
-            'aria-pressed="true">胜平负</button>' +
             '<button type="button" class="tm500-ls-cmp-bar-btn tm500-on" data-cmp-bar="fav" ' +
+            'aria-pressed="true">首平末</button>' +
+            '<button type="button" class="tm500-ls-cmp-bar-btn tm500-on" data-cmp-bar="first" ' +
             'aria-pressed="true">首赔</button></div>';
     }
 
@@ -9162,8 +9466,9 @@
             sideL.appendChild(pageRound);
         }
         sideR = nav.querySelector('.tm500-ls-cmp-nav-side-r');
+        const barStale = sideR && sideR.querySelector('[data-cmp-bar="spf"]');
         if (sideR && (!sideR.querySelector('.tm500-ls-cmp-bar-ctl') ||
-            sideR.querySelector('.tm500-ls-cmp-bars-sw'))) {
+            sideR.querySelector('.tm500-ls-cmp-bars-sw') || barStale)) {
             sideR.innerHTML = liansaiSeasonCompareBarCtlHtml();
             applyLiansaiSeasonCompareBarColsUi();
         }
@@ -9212,6 +9517,8 @@
             repairLiansaiSeasonCompareNavDom(pop);
             wireLiansaiSeasonCompareNav(pop);
             wireLiansaiSeasonCompareBarCtl(pop);
+            wireLiansaiSeasonCompareSeasonShift(pop);
+            wireLiansaiSeasonCompareRowGo(pop);
             applyLiansaiSeasonCompareBarColsUi();
             return pop;
         }
@@ -9250,6 +9557,8 @@
         if (prevBtn) prevBtn.title = '整组上一轮（连续3轮同步前移）';
         if (nextBtn) nextBtn.title = '整组下一轮（连续3轮同步后移）';
         wireLiansaiSeasonCompareNav(pop);
+        wireLiansaiSeasonCompareSeasonShift(pop);
+        wireLiansaiSeasonCompareRowGo(pop);
         pop.addEventListener('click', function(e) {
             const btn = e.target && e.target.closest ? e.target.closest('.tm500-ls-cmp-round-grid button') : null;
             if (!btn) return;
@@ -9316,9 +9625,11 @@
         let i;
         for (i = 0; i < seasons.length; i++) {
             if (i) s += '/';
-            s += String(seasons[i].sid);
+            const sid = String(seasons[i].sid);
+            const sh = liansaiSeasonCompareRoundShift(sid);
+            s += sid + (sh ? ':' + sh : '');
         }
-        return s + '@' + String(round);
+        return s + '@' + String(round) + '@fv6';
     }
 
     function liansaiSeasonCompareStoreCache(key, rows) {
@@ -9389,18 +9700,20 @@
         });
     }
 
-    function liansaiSeasonCompareRoundTableHtml(rows) {
+    function liansaiSeasonCompareRoundTableHtml(rows, displayRound) {
+        liansaiMarkSeasonCompareDateOutliers(rows);
         const totSt = liansaiSumCompareStats(rows);
         let html = '<div class="tm500-ls-cmp-table">' +
             '<div class="tm500-ls-cmp-head">' +
             '<div class="tm500-ls-cmp-th tm500-ls-cmp-th-season"></div>' +
-            '<div class="tm500-ls-cmp-th tm500-ls-cmp-th-spf">胜平负</div>' +
-            '<div class="tm500-ls-cmp-th tm500-ls-cmp-th-fav">首赔</div></div>';
+            '<div class="tm500-ls-cmp-th tm500-ls-cmp-th-fav">首平末</div>' +
+            '<div class="tm500-ls-cmp-th tm500-ls-cmp-th-first">首赔</div></div>';
         html += '<div class="tm500-ls-cmp-total-wrap">';
         html += liansaiSeasonCompareRowHtml('合计', totSt, 'tm500-ls-cmp-row-total', '', '');
         html += '</div><div class="tm500-ls-cmp-split" role="separator"></div>';
         html += '<div class="tm500-ls-cmp-seasons-wrap">' +
-            '<div class="tm500-ls-cmp-seasons-cap">分赛季</div>';
+            '<div class="tm500-ls-cmp-seasons-cap">分赛季<span class="tm500-ls-cmp-shift-hint">' +
+            '左−1 / 右+1 / 双击恢复</span></div>';
         let i;
         for (i = 0; i < rows.length; i++) {
             const row = rows[i];
@@ -9410,7 +9723,15 @@
                 row.st,
                 extra,
                 row.dateLabel || '',
-                row.dateTitle || ''
+                row.dateTitle || '',
+                {
+                    seasonSid: row.season.sid,
+                    seasonHref: row.season.href || '',
+                    roundShift: row.roundShift || 0,
+                    effRound: row.effRound || '',
+                    displayRound: displayRound || '',
+                    dateOutlier: !!row.dateOutlier
+                }
             );
         }
         html += '</div></div>';
@@ -9434,7 +9755,7 @@
             html += '<div class="tm500-ls-cmp-panel' + (isFocus ? ' tm500-ls-cmp-panel-focus' : '') +
                 '" data-round="' + roundStr + '">';
             html += '<div class="tm500-ls-cmp-panel-hd">' + liansaiSeasonCompareRoundLabel(roundStr) + '</div>';
-            html += liansaiSeasonCompareRoundTableHtml(panel.rows);
+            html += liansaiSeasonCompareRoundTableHtml(panel.rows, roundStr);
             html += '</div>';
         }
         html += '</div>';
@@ -9447,23 +9768,34 @@
         const cached = liansaiSeasonCompareRoundCache[cacheKey];
         if (cached) return Promise.resolve(cached);
         return Promise.all(seasons.map(function(s) {
-            return liansaiFetchRoundMatchesJson(s.sid, r).then(function(list) {
-                let st = computeLiansaiStatsFromMatchList(list);
-                if (String(s.sid) === curSid && r === curRound && st.finished <= 0) {
+            const roundShift = liansaiSeasonCompareRoundShift(s.sid);
+            const effR = liansaiSeasonCompareEffectiveRound(r, roundShift);
+            return liansaiFetchRoundMatchesJson(s.sid, effR).then(function(list) {
+                let st = liansaiStatsFromCurrentDomIfRound(s.sid, effR) ||
+                    computeLiansaiStatsFromMatchList(list);
+                if (st.finished <= 0 && String(s.sid) === curSid && effR === curRound) {
                     const domSt = computeLiansaiCurrentRoundStats();
                     if (domSt.finished > 0) st = domSt;
                 }
                 let dateRange = liansaiRoundKickoffRangeFromMatchList(list);
-                if (!isFinite(dateRange.minMs) && String(s.sid) === curSid && r === curRound) {
+                if (!isFinite(dateRange.minMs) && String(s.sid) === curSid && effR === curRound) {
                     dateRange = liansaiRoundKickoffRangeFromCurrentTable();
                 }
                 const dateLabel = liansaiFormatCmpDateSpan(dateRange.minMs, dateRange.maxMs);
                 const dateTitle = liansaiCmpFullDateTitle(dateRange.minMs, dateRange.maxMs);
-                return { season: s, st: st, dateRange: dateRange, dateLabel: dateLabel, dateTitle: dateTitle };
+                return {
+                    season: s,
+                    st: st,
+                    dateRange: dateRange,
+                    dateLabel: dateLabel,
+                    dateTitle: dateTitle,
+                    roundShift: roundShift,
+                    effRound: effR
+                };
             }).catch(function() {
-                let st = { win: 0, draw: 0, loss: 0, favHit: 0, favMiss: 0, finished: 0, oddsCount: 0 };
+                let st = liansaiEmptyLiansaiCompareStats();
                 let dateRange = { minMs: NaN, maxMs: NaN };
-                if (String(s.sid) === curSid && r === curRound) {
+                if (String(s.sid) === curSid && effR === curRound) {
                     st = computeLiansaiCurrentRoundStats();
                     dateRange = liansaiRoundKickoffRangeFromCurrentTable();
                 }
@@ -9473,7 +9805,9 @@
                     st: st,
                     dateRange: dateRange,
                     dateLabel: lbl,
-                    dateTitle: liansaiCmpFullDateTitle(dateRange.minMs, dateRange.maxMs)
+                    dateTitle: liansaiCmpFullDateTitle(dateRange.minMs, dateRange.maxMs),
+                    roundShift: roundShift,
+                    effRound: effR
                 };
             });
         })).then(function(rows) {
@@ -9579,7 +9913,7 @@
         if (!h3) return;
         h3.classList.add('tm500-ls-current-ev');
         if (!h3.title) {
-            h3.title = '右击：近4季同轮次胜平负 / 首赔对比';
+            h3.title = '右击：近4季同轮次首平末 / 首赔对比';
         }
     }
 
@@ -9599,48 +9933,56 @@
             titR.insertBefore(box, titR.firstChild);
         }
         const st = computeLiansaiCurrentRoundStats();
-        const spfParts = liansaiRoundStatsBarSegments(
-            [st.win, st.draw, st.loss],
-            ['tm500-ls-sg-win', 'tm500-ls-sg-draw', 'tm500-ls-sg-loss'],
-            ['主胜', '平', '客胜'],
-            'spf',
-            ['win', 'draw', 'loss']
-        );
         const favParts = liansaiRoundStatsBarSegments(
-            [st.favHit, st.favMiss],
+            [st.favSheng, st.favPing, st.favMo],
+            ['tm500-ls-sg-fav', 'tm500-ls-sg-draw', 'tm500-ls-sg-upset'],
+            ['首', '平', '末'],
+            'fav',
+            ['sheng', 'ping', 'mo']
+        );
+        const shouNon = liansaiShoupeiNonHitCount(st);
+        const firstParts = liansaiRoundStatsBarSegments(
+            [st.favSheng, shouNon],
             ['tm500-ls-sg-fav', 'tm500-ls-sg-upset'],
             ['首赔', '非首赔'],
-            'fav',
+            'first',
             ['hit', 'miss']
         );
-        const spfTip = st.finished
-            ? ('本场次已赛 ' + st.finished + '：胜' + st.win + ' 平' + st.draw + ' 负' + st.loss)
-            : '本场次暂无赛果';
         const favTip = st.oddsCount
-            ? ('欧指最低项命中 ' + st.favHit + '，未中 ' + st.favMiss + '（共' + st.oddsCount + '场有赔率）')
+            ? ('首' + st.favSheng + ' 平' + st.favPing + ' 末' + st.favMo +
+            '（欧指列首平末；共' + st.oddsCount + '场有赔率）')
             : '暂无平均欧指';
-        const sig = st.win + ',' + st.draw + ',' + st.loss + ',' + st.favHit + ',' + st.favMiss + ',' + st.finished;
+        const firstTip = st.oddsCount
+            ? ('首赔' + st.favSheng + ' 非首赔' + shouNon +
+            '（含平赔' + st.favPing + '、末赔' + st.favMo +
+            '；主客胜赔更低打出=首赔；' + st.oddsCount + '场）')
+            : '暂无平均欧指';
+        const sig = st.favSheng + ',' + st.favPing + ',' + st.favMo + ',' + st.finished;
         if (box.dataset.tm500Sig === sig) {
             applyLiansaiRoundTableFilter();
             return;
         }
         box.dataset.tm500Sig = sig;
         box.innerHTML =
-            '<div class="tm500-ls-stat" title="' + spfTip + '">' +
-            '<div class="tm500-ls-stat-lbl">胜平负</div>' +
-            '<div class="tm500-ls-bar">' + liansaiRoundStatsBarHtml(spfParts) + '</div>' +
-            '</div>' +
-            '<div class="tm500-ls-stat" title="' + favTip + '">' +
-            '<div class="tm500-ls-stat-lbl">首赔</div>' +
+            '<div class="tm500-ls-stat" title="' + favTip.replace(/"/g, '&quot;') + '">' +
+            '<div class="tm500-ls-stat-lbl">首平末</div>' +
             '<div class="tm500-ls-bar">' + liansaiRoundStatsBarHtml(favParts) + '</div>' +
+            '</div>' +
+            '<div class="tm500-ls-stat" title="' + firstTip.replace(/"/g, '&quot;') + '">' +
+            '<div class="tm500-ls-stat-lbl">首赔</div>' +
+            '<div class="tm500-ls-bar">' + liansaiRoundStatsBarHtml(firstParts) + '</div>' +
             '</div>';
         ensureLiansaiRoundStatsBarClick();
         if (liansaiRoundBarFilter) {
             const f = liansaiRoundBarFilter;
-            const still = box.querySelector(
-                '[data-tm500-filter-group="' + f.group + '"][data-tm500-filter-key="' + f.key + '"]'
-            );
-            if (!still) liansaiRoundBarFilter = null;
+            if (f.group === 'spf' || (f.group === 'first' && f.key !== 'hit' && f.key !== 'miss')) {
+                liansaiRoundBarFilter = null;
+            } else {
+                const still = box.querySelector(
+                    '[data-tm500-filter-group="' + f.group + '"][data-tm500-filter-key="' + f.key + '"]'
+                );
+                if (!still) liansaiRoundBarFilter = null;
+            }
         }
         applyLiansaiRoundTableFilter();
     }
@@ -9671,7 +10013,17 @@
     }
 
     function injectLiansaiSeasonRoundStyle() {
-        const id = 'tm500-liansai-round-style-35';
+        const id = 'tm500-liansai-round-style-40';
+        const old39 = document.getElementById('tm500-liansai-round-style-39');
+        if (old39) old39.remove();
+        const old38 = document.getElementById('tm500-liansai-round-style-38');
+        if (old38) old38.remove();
+        const old37 = document.getElementById('tm500-liansai-round-style-37');
+        if (old37) old37.remove();
+        const old36 = document.getElementById('tm500-liansai-round-style-36');
+        if (old36) old36.remove();
+        const old35 = document.getElementById('tm500-liansai-round-style-35');
+        if (old35) old35.remove();
         const old34 = document.getElementById('tm500-liansai-round-style-34');
         if (old34) old34.remove();
         const old33 = document.getElementById('tm500-liansai-round-style-33');
@@ -9901,18 +10253,18 @@
             'background:#fff;color:#1870c7;box-shadow:0 1px 2px rgba(15,23,42,.1);}' +
             '#tm500-ls-season-cmp-pop .tm500-ls-cmp-bar-btn:not(.tm500-on){opacity:.72;}' +
             '#tm500-ls-season-cmp-pop .tm500-ls-cmp-bar-btn:focus-visible{outline:2px solid #8ec0f0;outline-offset:1px;}' +
-            '#tm500-ls-season-cmp-pop.tm500-ls-cmp-hide-spf .tm500-ls-cmp-th-spf,' +
-            '#tm500-ls-season-cmp-pop.tm500-ls-cmp-hide-spf .tm500-ls-cmp-td-spf{display:none!important;}' +
+            '#tm500-ls-season-cmp-pop.tm500-ls-cmp-hide-first .tm500-ls-cmp-th-first,' +
+            '#tm500-ls-season-cmp-pop.tm500-ls-cmp-hide-first .tm500-ls-cmp-td-first{display:none!important;}' +
             '#tm500-ls-season-cmp-pop.tm500-ls-cmp-hide-fav .tm500-ls-cmp-th-fav,' +
             '#tm500-ls-season-cmp-pop.tm500-ls-cmp-hide-fav .tm500-ls-cmp-td-fav{display:none!important;}' +
-            '#tm500-ls-season-cmp-pop.tm500-ls-cmp-hide-spf.tm500-ls-cmp-hide-fav .tm500-ls-cmp-panel .tm500-ls-cmp-head,' +
-            '#tm500-ls-season-cmp-pop.tm500-ls-cmp-hide-spf.tm500-ls-cmp-hide-fav .tm500-ls-cmp-panel .tm500-ls-cmp-row{' +
+            '#tm500-ls-season-cmp-pop.tm500-ls-cmp-hide-fav.tm500-ls-cmp-hide-first .tm500-ls-cmp-panel .tm500-ls-cmp-head,' +
+            '#tm500-ls-season-cmp-pop.tm500-ls-cmp-hide-fav.tm500-ls-cmp-hide-first .tm500-ls-cmp-panel .tm500-ls-cmp-row{' +
             'grid-template-columns:minmax(72px,88px);}' +
-            '#tm500-ls-season-cmp-pop.tm500-ls-cmp-hide-spf:not(.tm500-ls-cmp-hide-fav) .tm500-ls-cmp-panel .tm500-ls-cmp-head,' +
-            '#tm500-ls-season-cmp-pop.tm500-ls-cmp-hide-spf:not(.tm500-ls-cmp-hide-fav) .tm500-ls-cmp-panel .tm500-ls-cmp-row{' +
+            '#tm500-ls-season-cmp-pop.tm500-ls-cmp-hide-first:not(.tm500-ls-cmp-hide-fav) .tm500-ls-cmp-panel .tm500-ls-cmp-head,' +
+            '#tm500-ls-season-cmp-pop.tm500-ls-cmp-hide-first:not(.tm500-ls-cmp-hide-fav) .tm500-ls-cmp-panel .tm500-ls-cmp-row{' +
             'grid-template-columns:minmax(72px,88px) minmax(0,1fr);}' +
-            '#tm500-ls-season-cmp-pop.tm500-ls-cmp-hide-fav:not(.tm500-ls-cmp-hide-spf) .tm500-ls-cmp-panel .tm500-ls-cmp-head,' +
-            '#tm500-ls-season-cmp-pop.tm500-ls-cmp-hide-fav:not(.tm500-ls-cmp-hide-spf) .tm500-ls-cmp-panel .tm500-ls-cmp-row{' +
+            '#tm500-ls-season-cmp-pop.tm500-ls-cmp-hide-fav:not(.tm500-ls-cmp-hide-first) .tm500-ls-cmp-panel .tm500-ls-cmp-head,' +
+            '#tm500-ls-season-cmp-pop.tm500-ls-cmp-hide-fav:not(.tm500-ls-cmp-hide-first) .tm500-ls-cmp-panel .tm500-ls-cmp-row{' +
             'grid-template-columns:minmax(72px,88px) minmax(0,1fr);}' +
             '#tm500-ls-season-cmp-pop .tm500-ls-cmp-nav,' +
             '#tm500-ls-season-cmp-pop .tm500-ls-cmp-round-lab{' +
@@ -9953,6 +10305,8 @@
             '#tm500-ls-season-cmp-pop .tm500-ls-cmp-panel .tm500-ls-cmp-split{margin:8px 0 6px;}' +
             '#tm500-ls-season-cmp-pop .tm500-ls-cmp-panel .tm500-ls-cmp-season{' +
             'flex-direction:column;align-items:flex-start;gap:2px;min-width:0;overflow:visible;}' +
+            '#tm500-ls-season-cmp-pop .tm500-ls-cmp-season-top{' +
+            'display:inline-flex;align-items:center;flex-wrap:nowrap;gap:2px;max-width:100%;}' +
             '#tm500-ls-season-cmp-pop .tm500-ls-cmp-panel .tm500-ls-cmp-season-lbl{font-size:11px;}' +
             '#tm500-ls-season-cmp-pop .tm500-ls-cmp-panel .tm500-ls-cmp-date{' +
             'font-size:9px;line-height:1.2;max-width:none;white-space:nowrap;' +
@@ -9966,6 +10320,9 @@
             'font-size:11px;color:#667;text-align:center;line-height:1.2;}' +
             '#tm500-ls-season-cmp-pop .tm500-ls-cmp-row{' +
             'padding:7px 6px;border-radius:6px;border:1px solid #e8edf2;margin-bottom:6px;}' +
+            '#tm500-ls-season-cmp-pop .tm500-ls-cmp-row[data-cmp-go]{cursor:pointer;}' +
+            '#tm500-ls-season-cmp-pop .tm500-ls-cmp-row[data-cmp-go]:hover{' +
+            'border-color:#9ec5e8;background:#f8fbff;}' +
             '#tm500-ls-season-cmp-pop .tm500-ls-cmp-total-wrap{' +
             'padding:8px 8px 6px;border-radius:8px;border:1px solid #8bb8dd;' +
             'background:linear-gradient(180deg,#e8f4fc 0%,#eef6fc 100%);' +
@@ -9981,6 +10338,18 @@
             'padding:8px 8px 4px;border-radius:8px;border:1px solid #e8edf2;background:#fafbfc;}' +
             '#tm500-ls-season-cmp-pop .tm500-ls-cmp-seasons-cap{' +
             'margin:0 0 8px 2px;font-size:11px;font-weight:600;color:#7a8a9a;letter-spacing:.02em;}' +
+            '#tm500-ls-season-cmp-pop .tm500-ls-cmp-shift-hint{' +
+            'margin-left:6px;font-size:9px;font-weight:500;color:#b45309;}' +
+            '#tm500-ls-season-cmp-pop .tm500-ls-cmp-shift-badge{' +
+            'flex:0 0 auto;font-size:8px;font-weight:700;line-height:1.1;' +
+            'color:#b45309;background:#fef3c7;border:1px solid #fbbf24;border-radius:2px;padding:0 2px;}' +
+            '#tm500-ls-season-cmp-pop .tm500-ls-cmp-row-shift{' +
+            'background:linear-gradient(90deg,rgba(254,243,199,.35),transparent 70%);}' +
+            '#tm500-ls-season-cmp-pop .tm500-ls-cmp-season-lbl[data-cmp-sid]{cursor:pointer;}' +
+            '#tm500-ls-season-cmp-pop .tm500-ls-cmp-date-shift{' +
+            'background:#fff7ed;padding:0 2px;border-radius:2px;}' +
+            '#tm500-ls-season-cmp-pop .tm500-ls-cmp-date-outlier{' +
+            'color:#c2410c;font-weight:700;text-decoration:underline dotted #fb923c;text-underline-offset:2px;}' +
             '#tm500-ls-season-cmp-pop .tm500-ls-cmp-seasons-wrap .tm500-ls-cmp-row:last-child{margin-bottom:2px;}' +
             '#tm500-ls-season-cmp-pop .tm500-ls-cmp-row-on{border-color:#7eb3e0;background:#f5faff;}' +
             '#tm500-ls-season-cmp-pop .tm500-ls-cmp-season{' +
