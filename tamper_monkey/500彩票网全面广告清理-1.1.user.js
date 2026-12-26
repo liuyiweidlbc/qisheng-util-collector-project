@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         500彩票网全面广告清理
 // @namespace    http://tampermonkey.net/
-// @version      1.9.223
+// @version      1.9.225
 // @run-at       document-start
 // @description  删除500彩票网分析页面中的特定广告图片行、轮播图和悬浮广告；数据分析(shuju)交战历史赛果条+盘路条、欧赔实时(相对初盘升降)、亚盘初盘/实时终盘、快捷筛选、主客相同两态(同联=home2仅本联赛；全联=home2全联赛；优先.zhu)、相同赛事再点恢复全部、复制盘口同切换、复制表格(当前可见行同格式)；联赛勾选后重填欧赔/备注/亚盘；点击勾选框旁文字等同点击勾选框；盘路堆叠段等高；近期战绩「同联赛」默认开启且保持10场+左侧赛果序列；主客场块置顶、近期战绩表/图下移；近期战绩/主客场表亚盘列开关(默认关，不影响交战史)；队名定宽省略悬停全称；目标队主场胜左边框/客场胜右边框；主客场「主场/客场」下拉改精致按钮组+6/10场单按钮切换（场次两侧同步）；任一点击六表同联赛同步；交战列表头语义定位兼容登录多列；隐藏原生平均欧指/亚盘/盘路/大小/盘口列；交战史主客队名加宽；战绩表队名超长省略、亚盘定宽三列对齐不溢出；包含本场补齐本场行列格；澳门无亚盘时用马会(cid=122)补初盘/实时；腾讯云人机校验页自动勾选「确认你是真人」；2026改版(shuju-v2)交战史留在卡片内横向滚动、目录固定在视口右下角、全部赛事按钮留在表格右侧、战绩卡沿用新版网格；去掉右侧1388新人礼包/下载APP/客服悬浮条；胜平负保持方块，只用源站三色（胜#FA5252/#FFECE8、平#49BB63/#E8FFEA、负#1D7DDF/#E8F7FF）；主客场联赛勾选独占一行，主场/客场/方块条/按钮同一行；同联主客/全联主客先取全量再按队名筛，表格只显示场次下拉所选条数（默认6条）；战绩胜率旁用灰色小字显示不败率，避免和红色胜率抢读；赛前杯赛排名标主/客；左侧联赛积分榜本场主客分行上色（名次旁标主/客，不挤换行）；国际足联排名变化红升绿降并加箭头
 // @author       YourName
@@ -241,6 +241,11 @@
     function isShujuFenxiPage() {
         return /fenxi\/shuju-\d+\.shtml/i.test(location.pathname) ||
             /fenxi\/shuju-\d+\.shtml/i.test(location.href);
+    }
+
+    function isTouzhuFenxiPage() {
+        return /fenxi\/touzhu-\d+\.shtml/i.test(location.pathname) ||
+            /fenxi\/touzhu-\d+\.shtml/i.test(location.href);
     }
 
     /** 2026-11 数据分析改版：body.shuju-v2，内容卡约 1000–1200px，右侧目录 */
@@ -11879,6 +11884,125 @@
         else sel.dispatchEvent(new Event('change', { bubbles: true }));
     }
 
+    const TOUZHU_CHART_LEGEND_TIP = '左击多选，右击单选';
+    const TOUZHU_CHART_LEGEND_LABELS = { '主胜': 1, '平局': 1, '客胜': 1, '买入': 1, '卖出': 1 };
+
+    function isTouzhuChartLegendButton(el) {
+        if (!el || el.tagName !== 'BUTTON' || !el.closest) return false;
+        if (!el.closest('.touzhu-v2 .bif-chart-legend')) return false;
+        const label = String(el.textContent || '').replace(/\s+/g, '');
+        return !!TOUZHU_CHART_LEGEND_LABELS[label];
+    }
+
+    function touzhuChartFromLegendButton(btn) {
+        const card = btn.closest('.bif-chart-card');
+        if (!card) return null;
+        const dom = card.querySelector('.chartList2.bif-chart');
+        if (!dom || !window.echarts || !window.echarts.getInstanceByDom) return null;
+        return window.echarts.getInstanceByDom(dom);
+    }
+
+    function touzhuSeriesNameFromLegendButton(btn, chart) {
+        if (!chart) return '';
+        const idx = btn.getAttribute('data-series-index');
+        if (idx == null || idx === '') return '';
+        const opt = chart.getOption();
+        const series = opt && opt.series;
+        if (!series || !series[idx]) return '';
+        return series[idx].name || '';
+    }
+
+    function syncTouzhuChartLegendPressed(chart) {
+        if (!chart) return;
+        const dom = chart.getDom();
+        if (!dom || !dom.closest) return;
+        const card = dom.closest('.bif-chart-card');
+        if (!card) return;
+        const opt = chart.getOption();
+        const series = opt && opt.series;
+        if (!series || !series.length) return;
+        const selected = (opt.legend && opt.legend[0] && opt.legend[0].selected) || {};
+        const buttons = card.querySelectorAll('.bif-chart-legend button[data-series-index]');
+        let i;
+        for (i = 0; i < buttons.length; i++) {
+            const btn = buttons[i];
+            if (!isTouzhuChartLegendButton(btn)) continue;
+            const name = touzhuSeriesNameFromLegendButton(btn, chart);
+            if (!name) continue;
+            const on = selected[name] !== false;
+            btn.classList.toggle('tm500-on', on);
+            btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        }
+    }
+
+    function touzhuLegendExclusive(chart, name) {
+        const opt = chart.getOption();
+        const series = opt.series || [];
+        const selected = (opt.legend && opt.legend[0] && opt.legend[0].selected) || {};
+        const names = [];
+        let i;
+        for (i = 0; i < series.length; i++) {
+            if (series[i] && series[i].name) names.push(series[i].name);
+        }
+        let visible = 0;
+        let onlyThis = true;
+        for (i = 0; i < names.length; i++) {
+            if (selected[names[i]] === false) continue;
+            visible++;
+            if (names[i] !== name) onlyThis = false;
+        }
+        const next = {};
+        if (visible === 1 && onlyThis) {
+            for (i = 0; i < names.length; i++) next[names[i]] = true;
+        } else {
+            for (i = 0; i < names.length; i++) next[names[i]] = names[i] === name;
+        }
+        chart.setOption({ legend: [{ selected: next }] });
+        syncTouzhuChartLegendPressed(chart);
+    }
+
+    function markTouzhuChartLegendTips(root) {
+        const scope = root && root.querySelectorAll ? root : document;
+        const buttons = scope.querySelectorAll('.touzhu-v2 .bif-chart-legend button[data-series-index]');
+        let i;
+        for (i = 0; i < buttons.length; i++) {
+            const btn = buttons[i];
+            if (!isTouzhuChartLegendButton(btn)) continue;
+            btn.setAttribute('title', TOUZHU_CHART_LEGEND_TIP);
+        }
+    }
+
+    function onTouzhuChartLegendPointer(e) {
+        if (!isTouzhuFenxiPage()) return;
+        const btn = e.target && e.target.closest ?
+            e.target.closest('.touzhu-v2 .bif-chart-legend button[data-series-index]') : null;
+        if (!btn || !isTouzhuChartLegendButton(btn)) return;
+        const chart = touzhuChartFromLegendButton(btn);
+        const name = touzhuSeriesNameFromLegendButton(btn, chart);
+        if (!chart || !name) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
+        if (e.type === 'contextmenu') {
+            touzhuLegendExclusive(chart, name);
+            return;
+        }
+        if (e.type !== 'click' || e.button !== 0) return;
+        chart.dispatchAction({ type: 'legendToggleSelect', name: name });
+        syncTouzhuChartLegendPressed(chart);
+    }
+
+    function startTouzhuChartLegendTools() {
+        if (!isTouzhuFenxiPage()) return;
+        if (document.documentElement.dataset.tm500TouzhuBsLegend) return;
+        document.documentElement.dataset.tm500TouzhuBsLegend = '1';
+        const boot = function() { markTouzhuChartLegendTips(document); };
+        boot();
+        window.addEventListener('load', boot);
+        document.addEventListener('click', onTouzhuChartLegendPointer, true);
+        document.addEventListener('contextmenu', onTouzhuChartLegendPointer, true);
+    }
+
     function onLiveDateKey(e) {
         if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
         if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
@@ -11952,6 +12076,7 @@
         startTencentHumanVerifyAutoCheck();
         startLiansaiSeasonTools();
         startLiveBoardTools();
+        startTouzhuChartLegendTools();
         if (isShujuFenxiPage() && !isTencentHumanVerifyPage()) {
             hookJiaozhanTableRefresh();
             startJiaozhanQuickFiltersPolling();
