@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         500彩票网全面广告清理
 // @namespace    http://tampermonkey.net/
-// @version      1.9.225
+// @version      1.9.226
 // @run-at       document-start
 // @description  删除500彩票网分析页面中的特定广告图片行、轮播图和悬浮广告；数据分析(shuju)交战历史赛果条+盘路条、欧赔实时(相对初盘升降)、亚盘初盘/实时终盘、快捷筛选、主客相同两态(同联=home2仅本联赛；全联=home2全联赛；优先.zhu)、相同赛事再点恢复全部、复制盘口同切换、复制表格(当前可见行同格式)；联赛勾选后重填欧赔/备注/亚盘；点击勾选框旁文字等同点击勾选框；盘路堆叠段等高；近期战绩「同联赛」默认开启且保持10场+左侧赛果序列；主客场块置顶、近期战绩表/图下移；近期战绩/主客场表亚盘列开关(默认关，不影响交战史)；队名定宽省略悬停全称；目标队主场胜左边框/客场胜右边框；主客场「主场/客场」下拉改精致按钮组+6/10场单按钮切换（场次两侧同步）；任一点击六表同联赛同步；交战列表头语义定位兼容登录多列；隐藏原生平均欧指/亚盘/盘路/大小/盘口列；交战史主客队名加宽；战绩表队名超长省略、亚盘定宽三列对齐不溢出；包含本场补齐本场行列格；澳门无亚盘时用马会(cid=122)补初盘/实时；腾讯云人机校验页自动勾选「确认你是真人」；2026改版(shuju-v2)交战史留在卡片内横向滚动、目录固定在视口右下角、全部赛事按钮留在表格右侧、战绩卡沿用新版网格；去掉右侧1388新人礼包/下载APP/客服悬浮条；胜平负保持方块，只用源站三色（胜#FA5252/#FFECE8、平#49BB63/#E8FFEA、负#1D7DDF/#E8F7FF）；主客场联赛勾选独占一行，主场/客场/方块条/按钮同一行；同联主客/全联主客先取全量再按队名筛，表格只显示场次下拉所选条数（默认6条）；战绩胜率旁用灰色小字显示不败率，避免和红色胜率抢读；赛前杯赛排名标主/客；左侧联赛积分榜本场主客分行上色（名次旁标主/客，不挤换行）；国际足联排名变化红升绿降并加箭头
 // @author       YourName
@@ -7998,6 +7998,9 @@
     let liansaiSeasonCompareOpen = false;
     let liansaiSeasonCompareLoadSeq = 0;
     const liansaiSeasonCompareRoundCache = Object.create(null);
+    /** 积分榜页 stageId（联赛阶段），避免首页 getmatch 误取附加赛 */
+    const liansaiSeasonLeagueStageCache = Object.create(null);
+    const liansaiSeasonStageFetchCache = Object.create(null);
     const LIANSAI_CMP_CACHE_MAX = 24;
     const LIANSAI_CMP_ROUND_WINDOW = 3;
     const LIANSAI_CMP_BARS_KEY = 'tm500-liansai-cmp-bars';
@@ -8974,23 +8977,118 @@
         return liansaiNormalizeMatchList(data);
     }
 
+    function liansaiFetchLiansaiText(relPath) {
+        const url = String(relPath || '').indexOf('http') === 0 ?
+            relPath : (String(relPath).charAt(0) === '/' ? relPath : '/' + relPath);
+        return new Promise(function(resolve, reject) {
+            const xhr = new XMLHttpRequest();
+            xhr.open('GET', url, true);
+            xhr.withCredentials = true;
+            try {
+                xhr.setRequestHeader('Accept', 'text/html, */*; q=0.8');
+                xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+            } catch (eHdr) { /* ignore */ }
+            xhr.onreadystatechange = function() {
+                if (xhr.readyState !== 4) return;
+                if (xhr.status >= 200 && xhr.status < 300) {
+                    resolve(xhr.responseText || '');
+                    return;
+                }
+                reject(new Error('http:' + xhr.status));
+            };
+            xhr.onerror = function() {
+                reject(new Error('network'));
+            };
+            xhr.send(null);
+        });
+    }
+
+    function liansaiParseLeagueStageIdFromJifenHtml(html) {
+        const tabs = [];
+        const re = /<a\s[^>]*class="[^"]*\bltab_btn\b[^"]*"[^>]*>/gi;
+        let m;
+        while ((m = re.exec(html))) {
+            const tag = m[0];
+            const hid = tag.match(/href="\/zuqiu-\d+\/jifen-(\d+)\/"/i);
+            const did = tag.match(/data-id="(\d+)"/i);
+            const stid = (did && did[1]) || (hid && hid[1]);
+            if (!stid) continue;
+            const close = html.indexOf('</a>', m.index);
+            const inner = close > m.index ? html.slice(m.index + tag.length, close) : '';
+            const label = inner.replace(/<[^>]+>/g, '').replace(/\s/g, '');
+            if (!label || label.indexOf('赛制') !== -1) continue;
+            tabs.push({ stid: stid, label: label });
+        }
+        let i;
+        for (i = 0; i < tabs.length; i++) {
+            if (tabs[i].label === '联赛') return tabs[i].stid;
+        }
+        for (i = 0; i < tabs.length; i++) {
+            if (/联赛/.test(tabs[i].label) &&
+                !/附加|保级|杯|预选|淘汰/.test(tabs[i].label)) {
+                return tabs[i].stid;
+            }
+        }
+        if (tabs.length === 1) return tabs[0].stid;
+        return tabs.length ? tabs[0].stid : '';
+    }
+
+    function liansaiDiscoverLeagueStageId(sid) {
+        const sidStr = String(sid);
+        const homePath = '/zuqiu-' + sidStr + '/';
+        return liansaiFetchLiansaiText(homePath).then(function(html) {
+            const jm = html.match(new RegExp('/zuqiu-' + sidStr + '/jifen-(\\d+)/'));
+            if (!jm) return '';
+            const jifenPath = '/zuqiu-' + sidStr + '/jifen-' + jm[1] + '/';
+            return liansaiFetchLiansaiText(jifenPath).then(function(jhtml) {
+                return liansaiParseLeagueStageIdFromJifenHtml(jhtml);
+            });
+        });
+    }
+
+    function liansaiEnsureLeagueStageId(sid) {
+        const key = String(sid);
+        if (Object.prototype.hasOwnProperty.call(liansaiSeasonLeagueStageCache, key)) {
+            return Promise.resolve(liansaiSeasonLeagueStageCache[key]);
+        }
+        if (liansaiSeasonStageFetchCache[key]) return liansaiSeasonStageFetchCache[key];
+        const p = liansaiDiscoverLeagueStageId(key).then(function(stid) {
+            liansaiSeasonLeagueStageCache[key] = stid ? String(stid) : '';
+            delete liansaiSeasonStageFetchCache[key];
+            return liansaiSeasonLeagueStageCache[key];
+        }).catch(function() {
+            liansaiSeasonLeagueStageCache[key] = '';
+            delete liansaiSeasonStageFetchCache[key];
+            return '';
+        });
+        liansaiSeasonStageFetchCache[key] = p;
+        return p;
+    }
+
+    function liansaiRoundAjaxParam(round) {
+        const roundStr = String(round).trim();
+        return /^\d+$/.test(roundStr) ? parseInt(roundStr, 10) : roundStr;
+    }
+
     function liansaiGetmatchAjaxParams(sid, round) {
         const sidN = parseInt(String(sid), 10);
-        const roundStr = String(round).trim();
-        let roundParam = roundStr;
-        if (/^\d+$/.test(roundStr)) roundParam = parseInt(roundStr, 10);
         return {
             sid: isFinite(sidN) ? sidN : String(sid),
-            round: roundParam
+            round: liansaiRoundAjaxParam(round)
         };
     }
 
-    function liansaiXhrGetmatchJson(sid, round) {
+    function liansaiScoreGetmatchAjaxParams(stid, round) {
+        const stidN = parseInt(String(stid), 10);
+        return {
+            stid: isFinite(stidN) ? stidN : String(stid),
+            round: liansaiRoundAjaxParam(round)
+        };
+    }
+
+    function liansaiXhrGetmatchUrl(path, query) {
         return new Promise(function(resolve, reject) {
-            const p = liansaiGetmatchAjaxParams(sid, round);
-            const q = '/index.php?c=match&a=getmatch&sid=' + encodeURIComponent(String(p.sid)) +
-                '&round=' + encodeURIComponent(String(p.round)) +
-                '&_=' + Date.now();
+            const q = path + '?' + query + '&_=' + Date.now();
             const xhr = new XMLHttpRequest();
             xhr.open('GET', q, true);
             xhr.withCredentials = true;
@@ -9017,51 +9115,89 @@
         });
     }
 
-    /** 与 matchObj.ajax 相同接口；须用 getJSON 回调式（兼容站点旧版 jQuery）。 */
-    function liansaiFetchRoundMatchesJson(sid, round) {
-        const params = liansaiGetmatchAjaxParams(sid, round);
+    function liansaiJqueryGetmatchJson(apiPath, params) {
         const $ = window.jQuery;
-        if ($ && typeof $.getJSON === 'function') {
-            return new Promise(function(resolve, reject) {
-                let settled = false;
-                function doneOk(data) {
-                    if (settled) return;
-                    settled = true;
-                    try {
-                        resolve(liansaiNormalizeMatchList(data));
-                    } catch (err) {
-                        reject(err);
-                    }
-                }
-                function doneErr() {
-                    if (settled) return;
-                    liansaiXhrGetmatchJson(sid, round).then(function(list) {
-                        if (!settled) {
-                            settled = true;
-                            resolve(list);
-                        }
-                    }).catch(function(err2) {
-                        if (!settled) {
-                            settled = true;
-                            reject(err2);
-                        }
-                    });
-                }
-                let jqXhr;
+        if (!$ || typeof $.getJSON !== 'function') return null;
+        return new Promise(function(resolve, reject) {
+            let settled = false;
+            function doneOk(data) {
+                if (settled) return;
+                settled = true;
                 try {
-                    jqXhr = $.getJSON('/index.php?c=match&a=getmatch', params, doneOk);
-                } catch (ex) {
-                    doneErr();
-                    return;
+                    resolve(liansaiNormalizeMatchList(data));
+                } catch (err) {
+                    reject(err);
                 }
-                if (jqXhr && typeof jqXhr.error === 'function') {
-                    jqXhr.error(doneErr);
-                } else if (jqXhr && typeof jqXhr.fail === 'function') {
-                    jqXhr.fail(doneErr);
-                }
+            }
+            function doneErr() {
+                if (settled) return;
+                settled = true;
+                reject(new Error('jq'));
+            }
+            let jqXhr;
+            try {
+                jqXhr = $.getJSON(apiPath, params, doneOk);
+            } catch (ex) {
+                doneErr();
+                return;
+            }
+            if (jqXhr && typeof jqXhr.error === 'function') {
+                jqXhr.error(doneErr);
+            } else if (jqXhr && typeof jqXhr.fail === 'function') {
+                jqXhr.fail(doneErr);
+            }
+        });
+    }
+
+    function liansaiGetmatchJsonPreferJq(apiPath, params, xhrQuery) {
+        const jq = liansaiJqueryGetmatchJson(apiPath, params);
+        if (jq) {
+            return jq.catch(function() {
+                return liansaiXhrGetmatchUrl(apiPath, xhrQuery);
             });
         }
-        return liansaiXhrGetmatchJson(sid, round);
+        return liansaiXhrGetmatchUrl(apiPath, xhrQuery);
+    }
+
+    function liansaiBuildQuery(params) {
+        const keys = Object.keys(params);
+        let i;
+        let q = '';
+        for (i = 0; i < keys.length; i++) {
+            if (i) q += '&';
+            q += encodeURIComponent(keys[i]) + '=' + encodeURIComponent(String(params[keys[i]]));
+        }
+        return q;
+    }
+
+    function liansaiFetchMatchSeasonGetmatchJson(sid, round) {
+        const params = liansaiGetmatchAjaxParams(sid, round);
+        return liansaiGetmatchJsonPreferJq(
+            '/index.php?c=match&a=getmatch',
+            params,
+            liansaiBuildQuery(params)
+        );
+    }
+
+    function liansaiFetchScoreStageGetmatchJson(stid, round) {
+        const params = liansaiScoreGetmatchAjaxParams(stid, round);
+        return liansaiGetmatchJsonPreferJq(
+            '/index.php?c=score&a=getmatch',
+            params,
+            liansaiBuildQuery(params)
+        );
+    }
+
+    /** 优先积分榜联赛 stage 的 getmatch（与 jifen 页一致），避免误取附加赛。 */
+    function liansaiFetchRoundMatchesJson(sid, round) {
+        return liansaiEnsureLeagueStageId(sid).then(function(stageId) {
+            if (stageId) {
+                return liansaiFetchScoreStageGetmatchJson(stageId, round).catch(function() {
+                    return liansaiFetchMatchSeasonGetmatchJson(sid, round);
+                });
+            }
+            return liansaiFetchMatchSeasonGetmatchJson(sid, round);
+        });
     }
 
     function getLiansaiCompareSeasonList() {
@@ -9778,7 +9914,7 @@
             const sh = liansaiSeasonCompareRoundShift(sid);
             s += sid + (sh ? ':' + sh : '');
         }
-        return s + '@' + String(round) + '@fv6';
+        return s + '@' + String(round) + '@fv7';
     }
 
     function liansaiSeasonCompareStoreCache(key, rows) {
